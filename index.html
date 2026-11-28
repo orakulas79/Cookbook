@@ -326,6 +326,7 @@
       padding: 13px; text-align: center; font-size: 13px; color: var(--muted);
     }
   </style>
+  <script src="cordova.js"></script>
 </head>
 <body>
 
@@ -449,12 +450,16 @@
           <div class="drop-area">
             <input type="file" id="scanFileInput" accept="image/*" class="hidden" />
 
+            <input type="file" id="scanCameraInput" accept="image/*" capture="environment" class="hidden" />
             <div id="scanPlaceholder">
               <div style="font-size: 34px; margin-bottom: 4px;">📷</div>
               <div style="font-weight: 700; font-size: 14.5px; margin-bottom: 8px;">
                 Сфотографуйте рецепт із зошита або виберіть скріншот
               </div>
-              <button type="button" class="btn btn-primary" data-action="pick-scan">📸 Обрати фото / зробити знімок</button>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
+                <button type="button" class="btn btn-primary" data-action="take-scan-photo">📸 Зробити фото</button>
+                <button type="button" class="btn btn-secondary" data-action="pick-scan">🖼️ З галереї</button>
+              </div>
             </div>
 
             <div id="scanPreviewArea" class="hidden" style="width: 100%; display: flex; flex-direction: column; align-items: center; gap: 9px;">
@@ -510,11 +515,13 @@
             <img id="dishPreviewImg" src="" alt="Фото страви" class="hidden" style="width: 104px; height: 78px; object-fit: cover; border-radius: 9px; border: 1.5px solid var(--border);" />
             <div style="display: flex; flex-wrap: wrap; gap: 7px; flex: 1;">
               <button type="button" id="findDishPhotoBtn" class="btn btn-primary btn-sm" data-action="find-real-photo">
-                <span id="findDishPhotoTxt">📸 Знайти реальне фото страви</span>
+                <span id="findDishPhotoTxt">🔍 Знайти реальне фото страви</span>
               </button>
-              <button type="button" class="btn btn-secondary btn-sm" data-action="pick-dish-photo">📁 Обрати своє фото з телефону</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="take-dish-photo">📸 Зробити фото</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="pick-dish-photo">📁 З галереї</button>
               <button type="button" id="clearDishBtn" class="btn btn-danger btn-sm hidden" data-action="clear-dish-photo">🗑️ Прибрати фото</button>
             </div>
+            <input type="file" id="dishCameraInput" accept="image/*" capture="environment" class="hidden" />
             <input type="file" id="dishFileInput" accept="image/*" class="hidden" />
           </div>
           <div id="dishPhotoStatus" class="msg msg-info hidden"></div>
@@ -948,6 +955,79 @@
           };
           reader.readAsDataURL(file);
         });
+      }
+
+      function applyScanDataUrl(dataUrl) {
+        state.scanDataUrl = dataUrl;
+        document.getElementById('scanPreviewImg').src = dataUrl;
+        document.getElementById('scanPlaceholder').classList.add('hidden');
+        document.getElementById('scanPreviewArea').classList.remove('hidden');
+        document.getElementById('ocrResultMsg').classList.add('hidden');
+      }
+
+      function compressDataUrl(rawDataUrl, maxDim, quality) {
+        return new Promise(function (resolve, reject) {
+          var img = new Image();
+          img.onerror = function () { reject(new Error('Невірний формат зображення')); };
+          img.onload = function () {
+            var w = img.width;
+            var h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w >= h) {
+                h = Math.round((h * maxDim) / w);
+                w = maxDim;
+              } else {
+                w = Math.round((w * maxDim) / h);
+                h = maxDim;
+              }
+            }
+            var canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.src = rawDataUrl;
+        });
+      }
+
+      function capturePhotoForTarget(target) {
+        var isScan = target === 'scan';
+        var maxDim = isScan ? 1280 : 800;
+
+        if (window.navigator && window.navigator.camera && typeof window.navigator.camera.getPicture === 'function') {
+          window.navigator.camera.getPicture(
+            function (base64Data) {
+              var rawUrl = 'data:image/jpeg;base64,' + base64Data;
+              compressDataUrl(rawUrl, maxDim, 0.82)
+                .then(function (dataUrl) {
+                  if (isScan) applyScanDataUrl(dataUrl);
+                  else setDishPhoto(dataUrl);
+                })
+                .catch(function (err) { toast(err.message, 'err'); });
+            },
+            function (errMsg) {
+              if (errMsg && String(errMsg).toLowerCase().indexOf('cancel') === -1 && String(errMsg).toLowerCase().indexOf('no image') === -1) {
+                toast('Камера: ' + errMsg, 'err');
+              }
+            },
+            {
+              quality: 85,
+              destinationType: (window.Camera && window.Camera.DestinationType && window.Camera.DestinationType.DATA_URL) || 0,
+              sourceType: (window.Camera && window.Camera.PictureSourceType && window.Camera.PictureSourceType.CAMERA) || 1,
+              encodingType: (window.Camera && window.Camera.EncodingType && window.Camera.EncodingType.JPEG) || 0,
+              correctOrientation: true,
+              saveToPhotoAlbum: false
+            }
+          );
+          return;
+        }
+
+        var camInput = document.getElementById(isScan ? 'scanCameraInput' : 'dishCameraInput');
+        if (camInput) camInput.click();
       }
 
       /* Fetch з таймаутом */
@@ -2009,7 +2089,9 @@
         else if (act === 'open-scan') openEditor('scan');
         else if (act === 'open-manual') openEditor('manual');
         else if (act === 'close-editor') closeEditor();
+        else if (act === 'take-scan-photo') capturePhotoForTarget('scan');
         else if (act === 'pick-scan') document.getElementById('scanFileInput').click();
+        else if (act === 'take-dish-photo') capturePhotoForTarget('dish');
         else if (act === 'run-ocr') runOcrScan();
         else if (act === 'find-real-photo') findRealDishPhoto(false);
         else if (act === 'pick-dish-photo') document.getElementById('dishFileInput').click();
@@ -2140,14 +2222,26 @@
           var f = e.target.files && e.target.files[0];
           if (!f) return;
           compressFile(f, 1280, 0.82)
-            .then(function (dataUrl) {
-              state.scanDataUrl = dataUrl;
-              document.getElementById('scanPreviewImg').src = dataUrl;
-              document.getElementById('scanPlaceholder').classList.add('hidden');
-              document.getElementById('scanPreviewArea').classList.remove('hidden');
-              document.getElementById('ocrResultMsg').classList.add('hidden');
-            })
+            .then(function (dataUrl) { applyScanDataUrl(dataUrl); })
             .catch(function (err) { toast(err.message, 'err'); });
+        });
+
+        document.getElementById('scanCameraInput').addEventListener('change', function (e) {
+          var f = e.target.files && e.target.files[0];
+          if (!f) return;
+          compressFile(f, 1280, 0.82)
+            .then(function (dataUrl) { applyScanDataUrl(dataUrl); })
+            .catch(function (err) { toast(err.message, 'err'); });
+          e.target.value = '';
+        });
+
+        document.getElementById('dishCameraInput').addEventListener('change', function (e) {
+          var f = e.target.files && e.target.files[0];
+          if (!f) return;
+          compressFile(f, 800, 0.82)
+            .then(function (dataUrl) { setDishPhoto(dataUrl); })
+            .catch(function (err) { toast(err.message, 'err'); });
+          e.target.value = '';
         });
 
         document.getElementById('dishFileInput').addEventListener('change', function (e) {
