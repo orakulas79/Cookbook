@@ -34,7 +34,7 @@ if [ -d "../js" ]; then cp -r ../js www/; fi
 if [ -d "../img" ]; then cp -r ../img www/; fi
 
 echo "=== 7. Збірка та підпис APK ==="
-cordova build android --release -- \
+cordova build android --release -- --packageType=apk \
   --keystore="../debug.keystore" \
   --storePassword="android" \
   --alias="androiddebugkey" \
