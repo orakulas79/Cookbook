@@ -994,20 +994,35 @@
         });
       }
 
+      function normalizeCameraImageData(rawData) {
+        if (!rawData) return '';
+        var s = String(rawData).trim();
+        if (s.indexOf('data:image/') === 0) return s;
+        if (s.indexOf('file://') === 0 || s.indexOf('content://') === 0) return s;
+        return 'data:image/jpeg;base64,' + s;
+      }
+
       function capturePhotoForTarget(target) {
         var isScan = target === 'scan';
         var maxDim = isScan ? 1280 : 800;
 
         if (window.navigator && window.navigator.camera && typeof window.navigator.camera.getPicture === 'function') {
           window.navigator.camera.getPicture(
-            function (base64Data) {
-              var rawUrl = 'data:image/jpeg;base64,' + base64Data;
-              compressDataUrl(rawUrl, maxDim, 0.82)
+            function (imageData) {
+              var srcUrl = normalizeCameraImageData(imageData);
+              if (!srcUrl) {
+                toast('Камера не повернула фото', 'err');
+                return;
+              }
+              compressDataUrl(srcUrl, maxDim, 0.82)
                 .then(function (dataUrl) {
                   if (isScan) applyScanDataUrl(dataUrl);
                   else setDishPhoto(dataUrl);
                 })
-                .catch(function (err) { toast(err.message, 'err'); });
+                .catch(function () {
+                  if (isScan) applyScanDataUrl(srcUrl);
+                  else setDishPhoto(srcUrl);
+                });
             },
             function (errMsg) {
               if (errMsg && String(errMsg).toLowerCase().indexOf('cancel') === -1 && String(errMsg).toLowerCase().indexOf('no image') === -1) {
