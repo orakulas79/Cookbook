@@ -44,6 +44,7 @@ with open("config.xml", "w", encoding="utf-8") as f:
 echo "=== 5. Додавання платформи Android та плагіна камери ==="
 cordova platform add android
 cordova plugin add cordova-plugin-camera
+cordova plugin add cordova-plugin-file
 
 echo "=== 6. Копіювання файлів книги рецептів ==="
 rm -rf www/*
