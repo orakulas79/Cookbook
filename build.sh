@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -e
+
+echo "=== 1. Генерація нового ключа підпису debug.keystore ==="
+keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Kucher Cookbook,O=Android,C=UA"
+
+echo "=== 2. Встановлення Cordova ==="
+npm install -g cordova
+
+echo "=== 3. Створення Android-проєкту ==="
+cordova create myApp com.kucher.cookbook "Книга рецептів"
+cd myApp
+
+echo "=== 4. Налаштування іконки додатка ==="
+if [ -f "../icon.png" ]; then
+  cp ../icon.png icon.png
+  sed -i 's|</widget>|    <icon src="icon.png" />
+</widget>|' config.xml
+fi
+
+echo "=== 5. Додавання платформи Android ==="
+cordova platform add android
+
+echo "=== 6. Копіювання файлів книги рецептів ==="
+rm -rf www/*
+cp ../index.html www/index.html
+if [ -d "../css" ]; then cp -r ../css www/; fi
+if [ -d "../js" ]; then cp -r ../js www/; fi
+if [ -d "../img" ]; then cp -r ../img www/; fi
+
+echo "=== 7. Збірка та підпис APK ==="
+cordova build android --release -- \
+  --keystore="../debug.keystore" \
+  --storePassword="android" \
+  --alias="androiddebugkey" \
+  --password="android"
+
+echo "=== 8. Збереження готового APK ==="
+mkdir -p ../output
+APK_PATH=$(find platforms/android/app/build/outputs/apk/release/ -name "*.apk" | head -n 1)
+cp "$APK_PATH" ../output/KucherCookbook.apk
+ls -lh ../output/KucherCookbook.apk
