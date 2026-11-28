@@ -14,8 +14,13 @@ cd myApp
 echo "=== 4. Налаштування іконки додатка ==="
 if [ -f "../icon.png" ]; then
   cp ../icon.png icon.png
-  sed -i 's|</widget>|    <icon src="icon.png" />
-</widget>|' config.xml
+  python3 -c '
+with open("config.xml", "r", encoding="utf-8") as f:
+    xml = f.read()
+xml = xml.replace("</widget>", "    <icon src=\"icon.png\" />\n</widget>")
+with open("config.xml", "w", encoding="utf-8") as f:
+    f.write(xml)
+'
 fi
 
 echo "=== 5. Додавання платформи Android ==="
