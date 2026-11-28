@@ -2009,22 +2009,108 @@
       }
 
       /* Експорт / Імпорт JSON */
+      function writeTextFileToDir(dirUrl, fileName, jsonText) {
+        return new Promise(function (resolve, reject) {
+          if (!dirUrl || !window.resolveLocalFileSystemURL) {
+            reject(new Error('Недоступний каталог'));
+            return;
+          }
+          window.resolveLocalFileSystemURL(
+            dirUrl,
+            function (dirEntry) {
+              dirEntry.getFile(
+                fileName,
+                { create: true, exclusive: false },
+                function (fileEntry) {
+                  fileEntry.createWriter(
+                    function (fileWriter) {
+                      fileWriter.onwriteend = function () {
+                        resolve(fileEntry.nativeURL || (dirUrl + fileName));
+                      };
+                      fileWriter.onerror = function (err) {
+                        reject(err || new Error('Помилка запису файлу'));
+                      };
+                      fileWriter.write(new Blob([jsonText], { type: 'application/json;charset=utf-8' }));
+                    },
+                    reject
+                  );
+                },
+                reject
+              );
+            },
+            reject
+          );
+        });
+      }
+
+      async function saveJsonToCordovaFolder(jsonText, fileName) {
+        var f = (window.cordova && window.cordova.file) || {};
+        var candidates = [];
+        if (f.externalDownloadDirectory) candidates.push(f.externalDownloadDirectory);
+        if (f.externalRootDirectory) candidates.push(f.externalRootDirectory + 'Download/');
+        if (f.externalDataDirectory) candidates.push(f.externalDataDirectory);
+        if (f.dataDirectory) candidates.push(f.dataDirectory);
+
+        var lastErr = new Error('Файлова система недоступна');
+        for (var i = 0; i < candidates.length; i++) {
+          try {
+            return await writeTextFileToDir(candidates[i], fileName, jsonText);
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        throw lastErr;
+      }
+
+      function shareOrDownloadJson(jsonText, fileName) {
+        if (window.navigator && typeof window.navigator.share === 'function') {
+          try {
+            var fileObj = new File([jsonText], fileName, { type: 'application/json' });
+            if (!window.navigator.canShare || window.navigator.canShare({ files: [fileObj] })) {
+              window.navigator.share({
+                title: fileName,
+                files: [fileObj]
+              }).then(function () {
+                toast('Файл ' + fileName + ' готовий до збереження', 'ok');
+              }).catch(function () {});
+              return;
+            }
+          } catch (e) {}
+        }
+
+        var blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        toast('Файл ' + fileName + ' завантажено (перевірте папку Завантаження)', 'ok');
+      }
+
       function exportJson() {
         var payload = {
           book: "Книга рецептів сім'ї Кучер",
           exportedAt: new Date().toISOString(),
           recipes: state.recipes
         };
-        var blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = 'kucher-cookbook.json';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Файл kucher-cookbook.json збережено!', 'ok');
+        var jsonText = JSON.stringify(payload, null, 2);
+        var fileName = 'kucher-cookbook.json';
+
+        if (window.cordova && window.cordova.file && window.resolveLocalFileSystemURL) {
+          saveJsonToCordovaFolder(jsonText, fileName)
+            .then(function (savedPath) {
+              toast('Збережено: ' + savedPath, 'ok');
+            })
+            .catch(function () {
+              shareOrDownloadJson(jsonText, fileName);
+            });
+          return;
+        }
+
+        shareOrDownloadJson(jsonText, fileName);
       }
 
       function importJson(file) {
