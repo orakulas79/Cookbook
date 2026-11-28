@@ -11,20 +11,39 @@ echo "=== 3. Створення Android-проєкту ==="
 cordova create myApp com.kucher.cookbook "Книга рецептів"
 cd myApp
 
-echo "=== 4. Налаштування іконки додатка ==="
+echo "=== 4. Налаштування іконки та дозволів камери ==="
 if [ -f "../icon.png" ]; then
   cp ../icon.png icon.png
-  python3 -c '
+fi
+
+python3 -c '
 with open("config.xml", "r", encoding="utf-8") as f:
     xml = f.read()
-xml = xml.replace("</widget>", "    <icon src=\"icon.png\" />\n</widget>")
+
+xml = xml.replace("<widget ", "<widget xmlns:android=\"http://schemas.android.com/apk/res/android\" ")
+
+additions = (
+    "    <icon src=\"icon.png\" />\n"
+    "    <platform name=\"android\">\n"
+    "        <config-file target=\"AndroidManifest.xml\" parent=\"/*\">\n"
+    "            <uses-permission android:name=\"android.permission.CAMERA\" />\n"
+    "            <uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" />\n"
+    "            <uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\" />\n"
+    "            <uses-permission android:name=\"android.permission.READ_MEDIA_IMAGES\" />\n"
+    "            <uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />\n"
+    "        </config-file>\n"
+    "    </platform>\n"
+    "</widget>"
+)
+
+xml = xml.replace("</widget>", additions)
 with open("config.xml", "w", encoding="utf-8") as f:
     f.write(xml)
 '
-fi
 
-echo "=== 5. Додавання платформи Android ==="
+echo "=== 5. Додавання платформи Android та плагіна камери ==="
 cordova platform add android
+cordova plugin add cordova-plugin-camera
 
 echo "=== 6. Копіювання файлів книги рецептів ==="
 rm -rf www/*
