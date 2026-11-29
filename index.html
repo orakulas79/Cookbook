@@ -2364,8 +2364,25 @@
         throw lastErr;
       }
 
+      function triggerBrowserDownload(jsonText, fileName) {
+        var blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        toast('Файл ' + fileName + ' завантажено в папку Downloads', 'ok');
+      }
+
       function shareOrDownloadJson(jsonText, fileName) {
-        if (window.navigator && typeof window.navigator.share === 'function') {
+        var isTouchOrMobile =
+          (window.navigator && window.navigator.maxTouchPoints > 0) ||
+          /android|iphone|ipad|ipod/i.test((window.navigator && window.navigator.userAgent) || '');
+
+        if (!isTouchOrMobile && window.navigator && typeof window.navigator.share === 'function') {
           try {
             var fileObj = new File([jsonText], fileName, { type: 'application/json' });
             if (!window.navigator.canShare || window.navigator.canShare({ files: [fileObj] })) {
@@ -2380,16 +2397,7 @@
           } catch (e) {}
         }
 
-        var blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = fileName;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-        toast('Файл ' + fileName + ' завантажено (перевірте папку Завантаження)', 'ok');
+        triggerBrowserDownload(jsonText, fileName);
       }
 
       function exportJson() {
@@ -2415,6 +2423,14 @@
         shareOrDownloadJson(jsonText, fileName);
       }
 
+      function normalizeRecipeTitleKey(title) {
+        return String(title || '')
+          .toLowerCase()
+          .replace(/['’`]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
+
       function importJson(file) {
         var reader = new FileReader();
         reader.onload = function (e) {
@@ -2425,38 +2441,77 @@
               toast('Файл не містить рецептів', 'err');
               return;
             }
+
+            var existingIds = {};
+            var existingTitles = {};
+            state.recipes.forEach(function (r) {
+              if (r && r.id) existingIds[r.id] = true;
+              var tk = normalizeRecipeTitleKey(r && r.title);
+              if (tk) existingTitles[tk] = true;
+            });
+
+            var uniqueCandidates = [];
+            var batchTitles = {};
+            var skippedDupes = 0;
+
+            list.forEach(function (item) {
+              if (!item || !item.title || !Array.isArray(item.ingredients)) return;
+              var hasSameId = Boolean(item.id && existingIds[item.id]);
+              var tk = normalizeRecipeTitleKey(item.title);
+              var hasSameTitle = Boolean(tk && (existingTitles[tk] || batchTitles[tk]));
+
+              if (hasSameId || hasSameTitle) {
+                skippedDupes++;
+                return;
+              }
+              if (tk) batchTitles[tk] = true;
+              uniqueCandidates.push(item);
+            });
+
+            if (uniqueCandidates.length === 0) {
+              toast('Усі рецепти з файлу вже є в книзі (' + skippedDupes + ' дублікатів пропущено)', 'ok');
+              return;
+            }
+
+            var confirmText =
+              'Нових рецептів до додавання: ' + uniqueCandidates.length +
+              (skippedDupes > 0 ? ' (дублікатів пропущено: ' + skippedDupes + ')' : '') +
+              '. Додати їх до вашої книги?';
+
             showConfirm(
               'Імпорт рецептів',
-              'Знайдено рецептів: ' + list.length + '. Додати їх до вашої книги?',
+              confirmText,
               function () {
-                var exists = {};
-                state.recipes.forEach(function (r) { exists[r.id] = true; });
                 var added = 0;
-                list.forEach(function (item) {
-                  if (item && item.title && Array.isArray(item.ingredients)) {
-                    var nid = item.id && !exists[item.id]
-                      ? item.id
-                      : 'kucher-' + Date.now() + '-' + Math.floor(Math.random() * 10000);
-                    exists[nid] = true;
-                    state.recipes.unshift({
-                      id: nid,
-                      title: String(item.title),
-                      category: item.category || 'Другі страви',
-                      time: item.time || item.prepTime || 'За смаком',
-                      servings: Number(item.servings) || 4,
-                      favorite: Boolean(item.favorite),
-                      photo: item.photo || '',
-                      ingredients: item.ingredients,
-                      steps: Array.isArray(item.steps) ? item.steps : [],
-                      notes: item.notes || ''
-                    });
-                    added++;
-                  }
+                uniqueCandidates.forEach(function (item) {
+                  var nid = item.id && !existingIds[item.id]
+                    ? item.id
+                    : 'kucher-' + Date.now() + '-' + Math.floor(Math.random() * 10000) + '-' + added;
+                  existingIds[nid] = true;
+                  var tk = normalizeRecipeTitleKey(item.title);
+                  if (tk) existingTitles[tk] = true;
+
+                  state.recipes.unshift({
+                    id: nid,
+                    title: String(item.title),
+                    category: item.category || 'Другі страви',
+                    time: item.time || item.prepTime || 'За смаком',
+                    servings: Number(item.servings) || 4,
+                    favorite: Boolean(item.favorite),
+                    photo: item.photo || '',
+                    ingredients: item.ingredients,
+                    steps: Array.isArray(item.steps) ? item.steps : [],
+                    notes: item.notes || ''
+                  });
+                  added++;
                 });
                 persistRecipes();
                 renderCards();
                 closeSettings();
-                toast('Додано рецептів: ' + added, 'ok');
+                toast(
+                  'Додано рецептів: ' + added + (skippedDupes > 0 ? ', пропущено дублікатів: ' + skippedDupes : ''),
+                  'ok'
+                );
               }
             );
           } catch (err) {
