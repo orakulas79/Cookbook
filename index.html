@@ -478,9 +478,9 @@
           <div id="ocrResultMsg" class="msg hidden"></div>
 
           <div style="border-top: 1px dashed var(--border); padding-top: 9px; margin-top: 2px; display: flex; flex-direction: column; gap: 7px;">
-            <label class="label" for="inpRecipeUrl" style="font-size: 13.5px;">🔗 Або вставте посилання на рецепт з сайту</label>
+            <label class="label" for="inpRecipeUrl" style="font-size: 13.5px;">🔗 Або вставте посилання на рецепт з сайту або YouTube</label>
             <div style="display: flex; gap: 7px; flex-wrap: wrap;">
-              <input type="url" id="inpRecipeUrl" class="ctrl" style="flex: 1; min-width: 190px; padding: 8px 11px; font-size: 14.5px;" placeholder="https://..." />
+              <input type="url" id="inpRecipeUrl" class="ctrl" style="flex: 1; min-width: 190px; padding: 8px 11px; font-size: 14.5px;" placeholder="https://... або https://youtu.be/..." />
               <button type="button" id="parseUrlBtn" class="btn btn-secondary btn-sm" style="min-height: 40px;" data-action="parse-recipe-url">✨ Завантажити з посилання</button>
             </div>
             <div id="urlImportStatus" class="msg hidden"></div>
@@ -1627,6 +1627,27 @@
         }
       }
 
+      function normalizeYouTubeUrl(rawUrl) {
+        try {
+          var u = new URL(rawUrl);
+          var host = u.hostname.replace(/^www\./, '').toLowerCase();
+          var vid = '';
+          if (host === 'youtu.be') {
+            vid = u.pathname.replace(/^\//, '').split('/')[0];
+          } else if (host === 'youtube.com' || host === 'm.youtube.com') {
+            if (u.pathname === '/watch') vid = u.searchParams.get('v') || '';
+            else if (u.pathname.indexOf('/shorts/') === 0) vid = u.pathname.split('/shorts/')[1].split('/')[0];
+            else if (u.pathname.indexOf('/live/') === 0) vid = u.pathname.split('/live/')[1].split('/')[0];
+            else if (u.pathname.indexOf('/embed/') === 0) vid = u.pathname.split('/embed/')[1].split('/')[0];
+          }
+          if (vid) return 'https://www.youtube.com/watch?v=' + vid;
+          if (/youtube\.com|youtu\.be/i.test(host)) return rawUrl;
+          return '';
+        } catch (e) {
+          return '';
+        }
+      }
+
       async function parseRecipeFromUrl() {
         var urlInp = document.getElementById('inpRecipeUrl');
         var rawUrl = (urlInp && urlInp.value || '').trim();
@@ -1646,43 +1667,82 @@
         }
 
         btn.disabled = true;
-        st.className = 'msg msg-info';
-        st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Завантажую сторінку рецепта...';
+        var ytUrl = normalizeYouTubeUrl(rawUrl);
+        var reply;
 
         try {
-          var pageText = await fetchPageTextByUrl(rawUrl);
-
-          st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>ШІ розбирає інгредієнти та кроки...';
-
-          var prompt =
-            'Ти кулінарний помічник української сімейної книги рецептів. Нижче подано текст вебсторінки з рецептом (посилання: ' + rawUrl + '). ' +
-            'Витягни з нього повноцінний рецепт і переклади українською мовою. ' +
+          var schemaPrompt =
             'Поверни ТІЛЬКИ валідний JSON без markdown із ключами:\n' +
             '{"title":"Назва страви","category":"Перші страви | Другі страви | Випічка та десерти | Салати та закуски | Консервація | Напої","time":"40 хв","portions":4,"ingredients":["150 г борошна"],"steps":["Крок 1..."],"notes":"Примітка","englishTerms":["dish name"]}\n' +
-            'Кількість продукту пиши на початку рядка інгредієнта. Пропускай рекламу, коментарі та зайві розділи сайту.';
+            'Кількість продукту пиши на початку рядка інгредієнта. Усе переклади українською мовою.';
 
-          var reply = await callGemini(
-            state.apiKey,
-            {
-              contents: [
-                {
-                  role: 'user',
-                  parts: [
-                    { text: prompt + '\n\nТЕКСТ СТОРІНКИ:\n' + pageText }
-                  ]
+          if (ytUrl) {
+            st.className = 'msg msg-info';
+            st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Аналізую YouTube-відео через ШІ (це може зайняти 15–25 сек)...';
+
+            var ytPrompt =
+              'Ти кулінарний помічник української сімейної книги рецептів. Подивись це YouTube-відео з рецептом, зверни увагу на озвучку, текст на екрані та опис відео. ' +
+              'Витягни повноцінний рецепт і переклади українською мовою.\n' + schemaPrompt;
+
+            reply = await callGemini(
+              state.apiKey,
+              {
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [
+                      { fileData: { fileUri: ytUrl, mimeType: 'video/mp4' } },
+                      { text: ytPrompt }
+                    ]
+                  }
+                ],
+                generationConfig: {
+                  temperature: 0.1,
+                  responseMimeType: 'application/json',
+                  thinkingConfig: { thinkingBudget: 0 }
                 }
-              ],
-              generationConfig: {
-                temperature: 0.1,
-                responseMimeType: 'application/json',
-                thinkingConfig: { thinkingBudget: 0 }
-              }
-            },
-            function (mName) {
-              st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Обробка через ' + esc(mName) + '...';
-            },
-            14000
-          );
+              },
+              function (mName) {
+                st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Аналіз відео через ' + esc(mName) + '...';
+              },
+              28000
+            );
+          } else {
+            st.className = 'msg msg-info';
+            st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Завантажую сторінку рецепта...';
+
+            var pageText = await fetchPageTextByUrl(rawUrl);
+
+            st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>ШІ розбирає інгредієнти та кроки...';
+
+            var prompt =
+              'Ти кулінарний помічник української сімейної книги рецептів. Нижче подано текст вебсторінки з рецептом (посилання: ' + rawUrl + '). ' +
+              'Витягни з нього повноцінний рецепт і переклади українською мовою.\n' + schemaPrompt +
+              ' Пропускай рекламу, коментарі та зайві розділи сайту.';
+
+            reply = await callGemini(
+              state.apiKey,
+              {
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [
+                      { text: prompt + '\n\nТЕКСТ СТОРІНКИ:\n' + pageText }
+                    ]
+                  }
+                ],
+                generationConfig: {
+                  temperature: 0.1,
+                  responseMimeType: 'application/json',
+                  thinkingConfig: { thinkingBudget: 0 }
+                }
+              },
+              function (mName) {
+                st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Обробка через ' + esc(mName) + '...';
+              },
+              14000
+            );
+          }
 
           var rawTxt =
             reply.data &&
@@ -1704,7 +1764,7 @@
           st.textContent = '✅ Готово! Перевірте заповнені поля та натисніть «✅ Зберегти в книгу».';
         } catch (err) {
           st.className = 'msg msg-err';
-          st.textContent = '⚠️ Не вдалося розібрати посилання: ' + err.message + '. Можете вставити текст вручну.';
+          st.textContent = '⚠️ Не вдалося розібрати посилання: ' + err.message + '. Можете заповнити поля вручну.';
         } finally {
           btn.disabled = false;
         }
