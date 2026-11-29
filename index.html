@@ -1627,7 +1627,7 @@
         }
       }
 
-      function normalizeYouTubeUrl(rawUrl) {
+      function extractYouTubeId(rawUrl) {
         try {
           var u = new URL(rawUrl);
           var host = u.hostname.replace(/^www\./, '').toLowerCase();
@@ -1640,12 +1640,47 @@
             else if (u.pathname.indexOf('/live/') === 0) vid = u.pathname.split('/live/')[1].split('/')[0];
             else if (u.pathname.indexOf('/embed/') === 0) vid = u.pathname.split('/embed/')[1].split('/')[0];
           }
-          if (vid) return 'https://www.youtube.com/watch?v=' + vid;
-          if (/youtube\.com|youtu\.be/i.test(host)) return rawUrl;
-          return '';
+          vid = (vid || '').replace(/[^a-zA-Z0-9_-]/g, '');
+          return vid.length >= 6 ? vid : '';
         } catch (e) {
           return '';
         }
+      }
+
+      async function fetchYouTubeMetadata(vid, rawUrl) {
+        var metaParts = [];
+        var cleanWatchUrl = 'https://www.youtube.com/watch?v=' + vid;
+
+        try {
+          var oeRes = await fetchTimed(
+            'https://www.youtube.com/oembed?url=' + encodeURIComponent(cleanWatchUrl) + '&format=json',
+            { method: 'GET' },
+            7000
+          );
+          if (oeRes.ok) {
+            var oe = await oeRes.json();
+            if (oe && oe.title) metaParts.push('НАЗВА ВІДЕО: ' + oe.title);
+            if (oe && oe.author_name) metaParts.push('КАНАЛ: ' + oe.author_name);
+          }
+        } catch (e) {}
+
+        try {
+          var pageTxt = await fetchPageTextByUrl(cleanWatchUrl);
+          if (pageTxt && pageTxt.length > 60) {
+            metaParts.push('ТЕКСТ СТОРІНКИ / ОПИС:\n' + pageTxt.slice(0, 7000));
+          }
+        } catch (e) {}
+
+        if (metaParts.length === 0 && rawUrl && rawUrl !== cleanWatchUrl) {
+          try {
+            var rawTxt = await fetchPageTextByUrl(rawUrl);
+            if (rawTxt && rawTxt.length > 60) {
+              metaParts.push('ТЕКСТ СТОРІНКИ:\n' + rawTxt.slice(0, 5000));
+            }
+          } catch (e) {}
+        }
+
+        return metaParts.join('\n\n');
       }
 
       async function parseRecipeFromUrl() {
@@ -1667,7 +1702,8 @@
         }
 
         btn.disabled = true;
-        var ytUrl = normalizeYouTubeUrl(rawUrl);
+        var ytId = extractYouTubeId(rawUrl);
+        var isYt = Boolean(ytId) || /youtube\.com|youtu\.be/i.test(rawUrl);
         var reply;
 
         try {
@@ -1676,37 +1712,61 @@
             '{"title":"Назва страви","category":"Перші страви | Другі страви | Випічка та десерти | Салати та закуски | Консервація | Напої","time":"40 хв","portions":4,"ingredients":["150 г борошна"],"steps":["Крок 1..."],"notes":"Примітка","englishTerms":["dish name"]}\n' +
             'Кількість продукту пиши на початку рядка інгредієнта. Усе переклади українською мовою.';
 
-          if (ytUrl) {
+          if (isYt) {
             st.className = 'msg msg-info';
-            st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Аналізую YouTube-відео через ШІ (це може зайняти 15–25 сек)...';
+            st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Отримую назву та опис YouTube-відео...';
+
+            var ytMeta = ytId ? await fetchYouTubeMetadata(ytId, rawUrl) : '';
+            var watchUrl = ytId ? ('https://www.youtube.com/watch?v=' + ytId) : rawUrl;
+
+            st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>ШІ розбирає рецепт з YouTube...';
 
             var ytPrompt =
-              'Ти кулінарний помічник української сімейної книги рецептів. Подивись це YouTube-відео з рецептом, зверни увагу на озвучку, текст на екрані та опис відео. ' +
-              'Витягни повноцінний рецепт і переклади українською мовою.\n' + schemaPrompt;
+              'Ти кулінарний помічник української сімейної книги рецептів. Користувач вказав YouTube-відео з рецептом: ' + watchUrl + '. ' +
+              (ytMeta
+                ? 'Ось зібрані дані про це відео:\n' + ytMeta + '\n\nНа основі цих даних (та власних знань про страву, якщо в описі вказана лише назва/ідея) сформуй повноцінний, зрозумілий рецепт з реальними грамами/пропорціями та покроковим приготуванням. '
+                : 'За цим посиланням на YouTube-відео з рецептом сформуй повноцінний рецепт з інгредієнтами та кроками приготування. ') +
+              'Усе переклади українською мовою та поверни ТІЛЬКИ валідний JSON без markdown.\n' + schemaPrompt;
 
-            reply = await callGemini(
-              state.apiKey,
-              {
-                contents: [
-                  {
-                    role: 'user',
-                    parts: [
-                      { fileData: { fileUri: ytUrl, mimeType: 'video/mp4' } },
-                      { text: ytPrompt }
-                    ]
+            // Спершу пробуємо передати відео разом із метаданими
+            var tryParts = ytId
+              ? [{ fileData: { fileUri: watchUrl, mimeType: 'video/mp4' } }, { text: ytPrompt }]
+              : [{ text: ytPrompt }];
+
+            try {
+              reply = await callGemini(
+                state.apiKey,
+                {
+                  contents: [{ role: 'user', parts: tryParts }],
+                  generationConfig: {
+                    temperature: 0.2,
+                    responseMimeType: 'application/json',
+                    thinkingConfig: { thinkingBudget: 0 }
                   }
-                ],
-                generationConfig: {
-                  temperature: 0.1,
-                  responseMimeType: 'application/json',
-                  thinkingConfig: { thinkingBudget: 0 }
-                }
-              },
-              function (mName) {
-                st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Аналіз відео через ' + esc(mName) + '...';
-              },
-              28000
-            );
+                },
+                function (mName) {
+                  st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Аналіз через ' + esc(mName) + '...';
+                },
+                14000
+              );
+            } catch (videoErr) {
+              // Фолбек: чистий текстовий запит з метаданими/посиланням
+              reply = await callGemini(
+                state.apiKey,
+                {
+                  contents: [{ role: 'user', parts: [{ text: ytPrompt }] }],
+                  generationConfig: {
+                    temperature: 0.2,
+                    responseMimeType: 'application/json',
+                    thinkingConfig: { thinkingBudget: 0 }
+                  }
+                },
+                function (mName) {
+                  st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Формування рецепта через ' + esc(mName) + '...';
+                },
+                12000
+              );
+            }
           } else {
             st.className = 'msg msg-info';
             st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Завантажую сторінку рецепта...';
@@ -1755,7 +1815,17 @@
 
           if (!rawTxt) throw new Error('ШІ не повернув текст рецепта');
 
-          var parsed = JSON.parse(rawTxt.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+          var cleanJsonStr = rawTxt.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+          var parsed = JSON.parse(cleanJsonStr);
+
+          var hasTitle = Boolean(parsed && parsed.title && String(parsed.title).trim());
+          var hasIngs = Boolean(parsed && Array.isArray(parsed.ingredients) && parsed.ingredients.length > 0);
+          var hasSteps = Boolean(parsed && Array.isArray(parsed.steps) && parsed.steps.length > 0);
+
+          if (!hasTitle && !hasIngs && !hasSteps) {
+            throw new Error('ШІ повернув порожній рецепт');
+          }
+
           applyParsedRecipeToForm(parsed, st, '✅ Рецепт завантажено (' + reply.model + ')! Підбираю фото страви...');
           toast('Рецепт завантажено за посиланням!', 'ok');
 
