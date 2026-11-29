@@ -476,6 +476,15 @@
             <span id="ocrProgressTxt">Читаю рецепт...</span>
           </div>
           <div id="ocrResultMsg" class="msg hidden"></div>
+
+          <div style="border-top: 1px dashed var(--border); padding-top: 9px; margin-top: 2px; display: flex; flex-direction: column; gap: 7px;">
+            <label class="label" for="inpRecipeUrl" style="font-size: 13.5px;">🔗 Або вставте посилання на рецепт з сайту</label>
+            <div style="display: flex; gap: 7px; flex-wrap: wrap;">
+              <input type="url" id="inpRecipeUrl" class="ctrl" style="flex: 1; min-width: 190px; padding: 8px 11px; font-size: 14.5px;" placeholder="https://..." />
+              <button type="button" id="parseUrlBtn" class="btn btn-secondary btn-sm" style="min-height: 40px;" data-action="parse-recipe-url">✨ Завантажити з посилання</button>
+            </div>
+            <div id="urlImportStatus" class="msg hidden"></div>
+          </div>
         </div>
 
         <input type="hidden" id="editId" value="" />
@@ -1542,6 +1551,165 @@
         }
       }
 
+      /* Завантаження та розбір рецепта за посиланням через ШІ */
+      function htmlToCleanText(htmlStr) {
+        try {
+          var doc = new DOMParser().parseFromString(String(htmlStr || ''), 'text/html');
+          var kill = doc.querySelectorAll('script, style, noscript, iframe, svg, nav, footer, header, aside, form');
+          for (var i = 0; i < kill.length; i++) {
+            if (kill[i].parentNode) kill[i].parentNode.removeChild(kill[i]);
+          }
+          var root = doc.querySelector('article, main, [itemtype*="Recipe"], .recipe, .post-content, .entry-content') || doc.body;
+          var txt = (root ? (root.innerText || root.textContent || '') : '')
+            .replace(/[ \t]+/g, ' ')
+            .replace(/\n\s*\n+/g, '\n')
+            .trim();
+          return txt.slice(0, 14000);
+        } catch (e) {
+          return String(htmlStr || '')
+            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 14000);
+        }
+      }
+
+      async function fetchPageTextByUrl(rawUrl) {
+        var proxies = [
+          'https://api.allorigins.win/raw?url=' + encodeURIComponent(rawUrl),
+          'https://r.jina.ai/' + rawUrl
+        ];
+        var lastErr = new Error('Не вдалося відкрити сторінку');
+        for (var i = 0; i < proxies.length; i++) {
+          try {
+            var res = await fetchTimed(proxies[i], { method: 'GET' }, 11000);
+            if (!res.ok) {
+              lastErr = new Error('HTTP ' + res.status);
+              continue;
+            }
+            var body = await res.text();
+            var cleaned = htmlToCleanText(body);
+            if (cleaned && cleaned.length >= 80) {
+              return cleaned;
+            }
+            lastErr = new Error('Сторінка не містить тексту рецепта');
+          } catch (e) {
+            lastErr = e;
+          }
+        }
+        throw lastErr;
+      }
+
+      function applyParsedRecipeToForm(parsed, statusEl, prefixMsg) {
+        if (parsed.title) document.getElementById('inpTitle').value = parsed.title;
+        var validCats = ['Перші страви', 'Другі страви', 'Випічка та десерти', 'Салати та закуски', 'Консервація', 'Напої'];
+        if (parsed.category && validCats.indexOf(parsed.category) !== -1) {
+          document.getElementById('inpCategory').value = parsed.category;
+        }
+        if (parsed.time) document.getElementById('inpTime').value = parsed.time;
+        if (parsed.portions && Number(parsed.portions) > 0) {
+          document.getElementById('inpServings').value = Math.round(Number(parsed.portions));
+        }
+        if (Array.isArray(parsed.ingredients) && parsed.ingredients.length > 0) {
+          document.getElementById('inpIngredients').value = parsed.ingredients.join('\n');
+        }
+        if (Array.isArray(parsed.steps) && parsed.steps.length > 0) {
+          document.getElementById('inpSteps').value = parsed.steps.join('\n');
+        }
+        if (parsed.notes) document.getElementById('inpNotes').value = parsed.notes;
+        state.lastEnglishTerms = Array.isArray(parsed.englishTerms) ? parsed.englishTerms : [];
+
+        if (statusEl) {
+          statusEl.className = 'msg msg-ok';
+          statusEl.textContent = prefixMsg || '✅ Рецепт розпізнано! Перевірте поля та натисніть «✅ Зберегти в книгу».';
+        }
+      }
+
+      async function parseRecipeFromUrl() {
+        var urlInp = document.getElementById('inpRecipeUrl');
+        var rawUrl = (urlInp && urlInp.value || '').trim();
+        var btn = document.getElementById('parseUrlBtn');
+        var st = document.getElementById('urlImportStatus');
+
+        if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+          toast('Вставте коректне посилання (починається з http:// або https://)', 'err');
+          if (urlInp) urlInp.focus();
+          return;
+        }
+
+        if (!state.apiKey) {
+          toast('Підключіть API-ключ у налаштуваннях ⚙️', 'err');
+          openSettings();
+          return;
+        }
+
+        btn.disabled = true;
+        st.className = 'msg msg-info';
+        st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Завантажую сторінку рецепта...';
+
+        try {
+          var pageText = await fetchPageTextByUrl(rawUrl);
+
+          st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>ШІ розбирає інгредієнти та кроки...';
+
+          var prompt =
+            'Ти кулінарний помічник української сімейної книги рецептів. Нижче подано текст вебсторінки з рецептом (посилання: ' + rawUrl + '). ' +
+            'Витягни з нього повноцінний рецепт і переклади українською мовою. ' +
+            'Поверни ТІЛЬКИ валідний JSON без markdown із ключами:\n' +
+            '{"title":"Назва страви","category":"Перші страви | Другі страви | Випічка та десерти | Салати та закуски | Консервація | Напої","time":"40 хв","portions":4,"ingredients":["150 г борошна"],"steps":["Крок 1..."],"notes":"Примітка","englishTerms":["dish name"]}\n' +
+            'Кількість продукту пиши на початку рядка інгредієнта. Пропускай рекламу, коментарі та зайві розділи сайту.';
+
+          var reply = await callGemini(
+            state.apiKey,
+            {
+              contents: [
+                {
+                  role: 'user',
+                  parts: [
+                    { text: prompt + '\n\nТЕКСТ СТОРІНКИ:\n' + pageText }
+                  ]
+                }
+              ],
+              generationConfig: {
+                temperature: 0.1,
+                responseMimeType: 'application/json',
+                thinkingConfig: { thinkingBudget: 0 }
+              }
+            },
+            function (mName) {
+              st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Обробка через ' + esc(mName) + '...';
+            },
+            14000
+          );
+
+          var rawTxt =
+            reply.data &&
+            reply.data.candidates &&
+            reply.data.candidates[0] &&
+            reply.data.candidates[0].content &&
+            reply.data.candidates[0].content.parts &&
+            reply.data.candidates[0].content.parts[0] &&
+            reply.data.candidates[0].content.parts[0].text;
+
+          if (!rawTxt) throw new Error('ШІ не повернув текст рецепта');
+
+          var parsed = JSON.parse(rawTxt.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim());
+          applyParsedRecipeToForm(parsed, st, '✅ Рецепт завантажено (' + reply.model + ')! Підбираю фото страви...');
+          toast('Рецепт завантажено за посиланням!', 'ok');
+
+          await findRealDishPhoto(true);
+          st.className = 'msg msg-ok';
+          st.textContent = '✅ Готово! Перевірте заповнені поля та натисніть «✅ Зберегти в книгу».';
+        } catch (err) {
+          st.className = 'msg msg-err';
+          st.textContent = '⚠️ Не вдалося розібрати посилання: ' + err.message + '. Можете вставити текст вручну.';
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
       /* Розпізнавання фото рецепта через Gemini */
       async function runOcrScan() {
         if (!state.scanDataUrl) {
@@ -1799,6 +1967,10 @@
         document.getElementById('ocrProgress').classList.add('hidden');
         document.getElementById('ocrResultMsg').classList.add('hidden');
         document.getElementById('dishPhotoStatus').classList.add('hidden');
+        var urlInp = document.getElementById('inpRecipeUrl');
+        if (urlInp) urlInp.value = '';
+        var urlSt = document.getElementById('urlImportStatus');
+        if (urlSt) urlSt.classList.add('hidden');
 
         var scanSec = document.getElementById('scannerSection');
 
@@ -2194,6 +2366,7 @@
         else if (act === 'pick-scan') document.getElementById('scanFileInput').click();
         else if (act === 'take-dish-photo') capturePhotoForTarget('dish');
         else if (act === 'run-ocr') runOcrScan();
+        else if (act === 'parse-recipe-url') parseRecipeFromUrl();
         else if (act === 'find-real-photo') findRealDishPhoto(false);
         else if (act === 'pick-dish-photo') document.getElementById('dishFileInput').click();
         else if (act === 'clear-dish-photo') {
