@@ -49,6 +49,7 @@ echo "=== 5. Додавання платформи Android та плагінів
 cordova platform add android
 cordova plugin add cordova-plugin-camera
 cordova plugin add cordova-plugin-file
+cordova plugin add cordova-plugin-x-socialsharing
 
 echo "=== 6. Копіювання файлів книги рецептів ==="
 rm -rf www/*
