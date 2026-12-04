@@ -31,6 +31,7 @@ additions = (
     "        <preference name=\"AndroidPersistentFileLocation\" value=\"Compatibility\" />\n"
     "        <preference name=\"AndroidWindowSplashScreenBackground\" value=\"#8a3a1b\" />\n"
     "        <preference name=\"AndroidWindowSplashScreenAnimatedIcon\" value=\"splash_blank.png\" />\n"
+    "        <preference name=\"AndroidWindowSplashScreenIconBackgroundColor\" value=\"#8a3a1b\" />\n"
     "        <preference name=\"AutoHideSplashScreen\" value=\"true\" />\n"
     "        <config-file target=\"AndroidManifest.xml\" parent=\"/*\">\n"
     "            <uses-permission android:name=\"android.permission.CAMERA\" />\n"
