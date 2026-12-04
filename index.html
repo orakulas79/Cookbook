@@ -2627,15 +2627,36 @@
 
         if (app === 'native') {
           forceCopyToClipboard(text);
+          var r = state.recipes.find(function (item) { return item.id === state.viewId; });
+          var shareTitle = (r && r.title) || 'Рецепт';
+
+          /* 1. Якщо у збірці Cordova є плагін socialsharing */
+          if (window.plugins && window.plugins.socialsharing && typeof window.plugins.socialsharing.share === 'function') {
+            window.plugins.socialsharing.share(text, shareTitle);
+            return;
+          }
+
+          /* 2. Якщо це браузер із підтримкою Web Share API */
           if (navigator.share) {
-            var r = state.recipes.find(function (item) { return item.id === state.viewId; });
             navigator.share({
-              title: (r && r.title) || 'Рецепт',
+              title: shareTitle,
               text: text
             }).catch(function () {});
-          } else {
-            copyTextToClipboard(text);
+            return;
           }
+
+          /* 3. Для Android WebView (APK), де navigator.share відсутній — рідний Android ACTION_SEND Intent */
+          var isAndroid = /android/i.test((navigator && navigator.userAgent) || '');
+          if (isAndroid) {
+            var intentUrl =
+              'intent:#Intent;action=android.intent.action.SEND;type=text/plain;' +
+              'S.android.intent.extra.SUBJECT=' + encodeURIComponent(shareTitle) + ';' +
+              'S.android.intent.extra.TEXT=' + enc + ';end';
+            window.location.href = intentUrl;
+            return;
+          }
+
+          copyTextToClipboard(text);
           return;
         }
 
