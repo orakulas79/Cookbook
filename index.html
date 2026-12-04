@@ -485,6 +485,15 @@
             </div>
             <div id="urlImportStatus" class="msg hidden"></div>
           </div>
+
+          <div style="border-top: 1px dashed var(--border); padding-top: 9px; margin-top: 2px; display: flex; flex-direction: column; gap: 7px;">
+            <label class="label" for="inpRecipeRawText" style="font-size: 13.5px;">📋 Або вставте скопійований текст рецепта (із сайту, чату, нотаток)</label>
+            <textarea id="inpRecipeRawText" rows="4" class="ctrl" style="padding: 8px 11px; font-size: 14.5px;" placeholder="Вставте сюди будь-який текст із рецептом, а ШІ сам перекладе українською, розкладе інгредієнти й кроки та підбере фото..."></textarea>
+            <div style="display: flex; justify-content: flex-end;">
+              <button type="button" id="parseTextBtn" class="btn btn-secondary btn-sm" style="min-height: 40px;" data-action="parse-recipe-text">✨ Оформити текст через ШІ</button>
+            </div>
+            <div id="textImportStatus" class="msg hidden"></div>
+          </div>
         </div>
 
         <input type="hidden" id="editId" value="" />
@@ -570,6 +579,7 @@
           <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-view-fav">
             <span id="viewFavHeart">🤍</span><span>Улюблене</span>
           </button>
+          <button type="button" class="btn btn-secondary btn-sm" data-action="open-share">📤 Поділитись</button>
           <button type="button" class="btn btn-secondary btn-sm" data-action="edit-current">✏️ Редагувати</button>
           <button type="button" class="btn btn-danger btn-sm" data-action="delete-current">🗑️ Видалити</button>
         </div>
@@ -629,6 +639,32 @@
       <div class="modal-foot">
         <button type="button" class="btn btn-secondary" data-action="confirm-no">Скасувати</button>
         <button type="button" class="btn btn-primary" data-action="confirm-yes">Підтвердити</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ВІКНО 5: ПОДІЛИТИСЬ РЕЦЕПТОМ -->
+  <div id="shareModal" class="modal" style="z-index: 75;">
+    <div class="modal-panel narrow">
+      <div class="modal-head">
+        <h3 class="serif" style="font-size: 19px;">📤 Поділитись рецептом</h3>
+        <button type="button" class="btn btn-close" data-action="close-share">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="shareRecipeTitle" style="font-weight: 800; font-size: 16px; color: var(--accent);"></div>
+        <div class="hint">Текст сформовано з урахуванням обраної кількості порцій.</div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 9px;">
+          <button type="button" class="btn" style="background: #229ed9; color: #fff;" data-action="share-telegram">✈️ Telegram</button>
+          <button type="button" class="btn" style="background: #25d366; color: #fff;" data-action="share-whatsapp">💬 WhatsApp</button>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 9px;">
+          <button type="button" class="btn btn-secondary" data-action="share-copy">📋 Скопіювати</button>
+          <button type="button" id="nativeShareBtn" class="btn btn-primary" data-action="share-native">📲 Інші додатки</button>
+        </div>
+        <div class="field">
+          <label class="label" for="sharePreviewText" style="font-size: 13px;">Попередній перегляд тексту:</label>
+          <textarea id="sharePreviewText" rows="6" class="ctrl" readonly style="font-size: 13.5px; background: #fff;"></textarea>
+        </div>
       </div>
     </div>
   </div>
@@ -1378,31 +1414,36 @@
           });
         }
 
-        /* 1. Суворий пошук за точним словом у назві файлу (intitle:) */
-        for (var i = 0; i < terms.length; i++) {
+        /* 1. Суворий пошук за точним словом у назві файлу (intitle:) — не більше 3 термінів, щоб не гаяти час */
+        var strictLimit = Math.min(terms.length, 3);
+        for (var i = 0; i < strictLimit; i++) {
           try {
             var strictItems = await queryWikimediaStrict(terms[i], true);
             addCandidates(strictItems);
-            if (collected.length >= 15) break;
+            if (collected.length >= 12) break;
           } catch (e) {}
         }
 
-        /* 2. Якщо intitle: дав менше 2 фото — підключаємо ширший пошук Wikimedia + TheMealDB */
+        /* 2. Якщо intitle: дав мало фото — підключаємо ширший пошук Wikimedia + запасні кулінарні запити */
         if (collected.length < 2) {
-          for (var j = 0; j < terms.length; j++) {
+          var broadTerms = terms.slice(0, 3);
+          if (/basturma|jerky|cured|dried meat|poultry/i.test(terms.join(' '))) {
+            broadTerms.push('dried meat', 'chicken dish', 'meat slices');
+          }
+          for (var j = 0; j < broadTerms.length; j++) {
             try {
-              var broadItems = await queryWikimediaStrict(terms[j], false);
+              var broadItems = await queryWikimediaStrict(broadTerms[j], false);
               addCandidates(broadItems);
-              if (collected.length >= 10) break;
+              if (collected.length >= 8) break;
             } catch (e) {}
           }
         }
 
         if (collected.length < 2) {
-          for (var k = 0; k < terms.length; k++) {
+          for (var k = 0; k < Math.min(terms.length, 2); k++) {
             var mealItems = await queryTheMealDbFallback(terms[k]);
             addCandidates(mealItems);
-            if (collected.length >= 8) break;
+            if (collected.length >= 6) break;
           }
         }
 
@@ -1584,7 +1625,7 @@
         var lastErr = new Error('Не вдалося відкрити сторінку');
         for (var i = 0; i < proxies.length; i++) {
           try {
-            var res = await fetchTimed(proxies[i], { method: 'GET' }, 11000);
+            var res = await fetchTimed(proxies[i], { method: 'GET' }, 14000);
             if (!res.ok) {
               lastErr = new Error('HTTP ' + res.status);
               continue;
@@ -1647,40 +1688,125 @@
         }
       }
 
-      async function fetchYouTubeMetadata(vid, rawUrl) {
-        var metaParts = [];
+      async function fetchYouTubeTitleQuick(vid) {
+        if (!vid) return '';
         var cleanWatchUrl = 'https://www.youtube.com/watch?v=' + vid;
-
         try {
           var oeRes = await fetchTimed(
             'https://www.youtube.com/oembed?url=' + encodeURIComponent(cleanWatchUrl) + '&format=json',
             { method: 'GET' },
-            7000
+            5000
           );
           if (oeRes.ok) {
             var oe = await oeRes.json();
-            if (oe && oe.title) metaParts.push('НАЗВА ВІДЕО: ' + oe.title);
-            if (oe && oe.author_name) metaParts.push('КАНАЛ: ' + oe.author_name);
+            var parts = [];
+            if (oe && oe.title) parts.push('НАЗВА ВІДЕО: ' + oe.title);
+            if (oe && oe.author_name) parts.push('КАНАЛ: ' + oe.author_name);
+            return parts.join('\n');
           }
         } catch (e) {}
+        return '';
+      }
 
-        try {
-          var pageTxt = await fetchPageTextByUrl(cleanWatchUrl);
-          if (pageTxt && pageTxt.length > 60) {
-            metaParts.push('ТЕКСТ СТОРІНКИ / ОПИС:\n' + pageTxt.slice(0, 7000));
-          }
-        } catch (e) {}
+      function parseRecipeJsonSafe(rawTxt) {
+        if (!rawTxt) throw new Error('ШІ не повернув текст рецепта');
+        var clean = String(rawTxt).replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+        var firstBrace = clean.indexOf('{');
+        var lastBrace = clean.lastIndexOf('}');
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          clean = clean.slice(firstBrace, lastBrace + 1);
+        }
+        return JSON.parse(clean);
+      }
 
-        if (metaParts.length === 0 && rawUrl && rawUrl !== cleanWatchUrl) {
-          try {
-            var rawTxt = await fetchPageTextByUrl(rawUrl);
-            if (rawTxt && rawTxt.length > 60) {
-              metaParts.push('ТЕКСТ СТОРІНКИ:\n' + rawTxt.slice(0, 5000));
+      async function callGeminiVideoDirect(apiKey, watchUrl, promptText, onStep, timeoutMs) {
+        var allModels = await getFastModels(apiKey);
+        var videoModels = [];
+        function addUnique(m) {
+          if (m && videoModels.indexOf(m) === -1) videoModels.push(m);
+        }
+        /* Для відео-посилань пріоритет моделям із стабільною підтримкою YouTube fileData */
+        ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.8-flash-lite', 'gemini-2.0-flash'].forEach(function (m) {
+          if (allModels.indexOf(m) !== -1) addUnique(m);
+        });
+        allModels.forEach(function (m) {
+          if (/flash/i.test(m) && !/lite/i.test(m)) addUnique(m);
+        });
+        allModels.forEach(addUnique);
+
+        var lastErr = 'Не вдалося обробити відео';
+        var reqTimeout = timeoutMs || 65000;
+
+        for (var i = 0; i < videoModels.length; i++) {
+          var modelName = videoModels[i];
+          if (onStep) onStep(modelName, i);
+
+          var url =
+            'https://generativelanguage.googleapis.com/v1beta/models/' +
+            encodeURIComponent(modelName) +
+            ':generateContent?key=' +
+            encodeURIComponent(apiKey);
+
+          var payload = {
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  { fileData: { fileUri: watchUrl, mimeType: 'video/mp4' } },
+                  { text: promptText }
+                ]
+              }
+            ],
+            generationConfig: {
+              temperature: 0.15,
+              responseMimeType: 'application/json',
+              thinkingConfig: { thinkingBudget: 0 }
             }
-          } catch (e) {}
+          };
+
+          var canRetryWithoutThinking = true;
+
+          while (true) {
+            try {
+              var res = await fetchTimed(
+                url,
+                {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(payload)
+                },
+                reqTimeout
+              );
+              var json = await res.json();
+
+              if (res.ok) {
+                state.model = modelName;
+                setStore(LS_MODEL, modelName);
+                return { data: json, model: modelName };
+              }
+
+              var msg = (json && json.error && json.error.message) || ('HTTP ' + res.status);
+              lastErr = msg;
+
+              if (canRetryWithoutThinking && res.status === 400 && /thinking/i.test(msg)) {
+                delete payload.generationConfig.thinkingConfig;
+                canRetryWithoutThinking = false;
+                continue;
+              }
+
+              if (/API key not valid|API_KEY_INVALID|permission denied/i.test(msg)) {
+                throw new Error('Невірний API-ключ. Перевірте правильність копіювання.');
+              }
+              break;
+            } catch (e) {
+              if (/Невірний API-ключ/.test(e.message)) throw e;
+              lastErr = e.message || 'Помилка мережі';
+              break;
+            }
+          }
         }
 
-        return metaParts.join('\n\n');
+        throw new Error(lastErr);
       }
 
       async function parseRecipeFromUrl() {
@@ -1714,57 +1840,65 @@
 
           if (isYt) {
             st.className = 'msg msg-info';
-            st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Отримую назву та опис YouTube-відео...';
+            st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Підключаю YouTube-відео для ШІ...';
 
-            var ytMeta = ytId ? await fetchYouTubeMetadata(ytId, rawUrl) : '';
             var watchUrl = ytId ? ('https://www.youtube.com/watch?v=' + ytId) : rawUrl;
+            var quickTitle = ytId ? await fetchYouTubeTitleQuick(ytId) : '';
 
-            st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>ШІ розбирає рецепт з YouTube...';
-
-            var ytPrompt =
-              'Ти кулінарний помічник української сімейної книги рецептів. Користувач вказав YouTube-відео з рецептом: ' + watchUrl + '. ' +
-              (ytMeta
-                ? 'Ось зібрані дані про це відео:\n' + ytMeta + '\n\nНа основі цих даних (та власних знань про страву, якщо в описі вказана лише назва/ідея) сформуй повноцінний, зрозумілий рецепт з реальними грамами/пропорціями та покроковим приготуванням. '
-                : 'За цим посиланням на YouTube-відео з рецептом сформуй повноцінний рецепт з інгредієнтами та кроками приготування. ') +
+            var ytVideoPrompt =
+              'Ти кулінарний помічник української сімейної книги рецептів. Уважно проаналізуй це кулінарне відео (аудіо, мовлення автора та відеоряд) та витягни з нього точний рецепт страви.\n' +
+              (quickTitle ? quickTitle + '\n\n' : '') +
+              'Запиши точні інгредієнти та пропорції, які автор називає або показує у відео, і детальні покрокові дії приготування з усіма важливими нюансами (температура, час, маринування, витримка). ' +
               'Усе переклади українською мовою та поверни ТІЛЬКИ валідний JSON без markdown.\n' + schemaPrompt;
 
-            // Спершу пробуємо передати відео разом із метаданими
-            var tryParts = ytId
-              ? [{ fileData: { fileUri: watchUrl, mimeType: 'video/mp4' } }, { text: ytPrompt }]
-              : [{ text: ytPrompt }];
-
-            try {
+            if (ytId) {
+              try {
+                reply = await callGeminiVideoDirect(
+                  state.apiKey,
+                  watchUrl,
+                  ytVideoPrompt,
+                  function (mName) {
+                    st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>ШІ дивиться та слухає відео (' + esc(mName) + ', до 1 хв)...';
+                  },
+                  75000
+                );
+              } catch (videoErr) {
+                /* Резервний варіант за назвою відео, якщо відео недоступне або приватне */
+                if (!quickTitle) throw videoErr;
+                st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Відео обмежене, формую рецепт за назвою...';
+                var fallbackPrompt =
+                  'Ти кулінарний помічник української сімейної книги рецептів. Користувач вказав відео: ' + watchUrl + '\n' +
+                  quickTitle + '\n\nСформуй перевірений класичний рецепт цієї страви з точними пропорціями та кроками українською мовою.\n' + schemaPrompt;
+                reply = await callGemini(
+                  state.apiKey,
+                  {
+                    contents: [{ role: 'user', parts: [{ text: fallbackPrompt }] }],
+                    generationConfig: {
+                      temperature: 0.2,
+                      responseMimeType: 'application/json',
+                      thinkingConfig: { thinkingBudget: 0 }
+                    }
+                  },
+                  function (mName) {
+                    st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Формування рецепта (' + esc(mName) + ')...';
+                  },
+                  25000
+                );
+              }
+            } else {
+              if (!quickTitle) throw new Error('Не вдалося розпізнати ID YouTube-відео з посилання');
               reply = await callGemini(
                 state.apiKey,
                 {
-                  contents: [{ role: 'user', parts: tryParts }],
+                  contents: [{ role: 'user', parts: [{ text: ytVideoPrompt }] }],
                   generationConfig: {
                     temperature: 0.2,
                     responseMimeType: 'application/json',
                     thinkingConfig: { thinkingBudget: 0 }
                   }
                 },
-                function (mName) {
-                  st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Аналіз через ' + esc(mName) + '...';
-                },
-                14000
-              );
-            } catch (videoErr) {
-              // Фолбек: чистий текстовий запит з метаданими/посиланням
-              reply = await callGemini(
-                state.apiKey,
-                {
-                  contents: [{ role: 'user', parts: [{ text: ytPrompt }] }],
-                  generationConfig: {
-                    temperature: 0.2,
-                    responseMimeType: 'application/json',
-                    thinkingConfig: { thinkingBudget: 0 }
-                  }
-                },
-                function (mName) {
-                  st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Формування рецепта через ' + esc(mName) + '...';
-                },
-                12000
+                null,
+                25000
               );
             }
           } else {
@@ -1800,7 +1934,7 @@
               function (mName) {
                 st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Обробка через ' + esc(mName) + '...';
               },
-              14000
+              25000
             );
           }
 
@@ -1813,10 +1947,7 @@
             reply.data.candidates[0].content.parts[0] &&
             reply.data.candidates[0].content.parts[0].text;
 
-          if (!rawTxt) throw new Error('ШІ не повернув текст рецепта');
-
-          var cleanJsonStr = rawTxt.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-          var parsed = JSON.parse(cleanJsonStr);
+          var parsed = parseRecipeJsonSafe(rawTxt);
 
           var hasTitle = Boolean(parsed && parsed.title && String(parsed.title).trim());
           var hasIngs = Boolean(parsed && Array.isArray(parsed.ingredients) && parsed.ingredients.length > 0);
@@ -1835,6 +1966,88 @@
         } catch (err) {
           st.className = 'msg msg-err';
           st.textContent = '⚠️ Не вдалося розібрати посилання: ' + err.message + '. Можете заповнити поля вручну.';
+        } finally {
+          btn.disabled = false;
+        }
+      }
+
+      async function parseRecipeFromText() {
+        var txtInp = document.getElementById('inpRecipeRawText');
+        var rawText = (txtInp && txtInp.value || '').trim();
+        var btn = document.getElementById('parseTextBtn');
+        var st = document.getElementById('textImportStatus');
+
+        if (!rawText || rawText.length < 15) {
+          toast('Вставте текст рецепта у поле вище', 'err');
+          if (txtInp) txtInp.focus();
+          return;
+        }
+
+        if (!state.apiKey) {
+          toast('Підключіть API-ключ у налаштуваннях ⚙️', 'err');
+          openSettings();
+          return;
+        }
+
+        btn.disabled = true;
+        st.className = 'msg msg-info';
+        st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>ШІ розкладає текст рецепта по поличках...';
+
+        try {
+          var schemaPrompt =
+            'Поверни ТІЛЬКИ валідний JSON без markdown із ключами:\n' +
+            '{"title":"Назва страви","category":"Перші страви | Другі страви | Випічка та десерти | Салати та закуски | Консервація | Напої","time":"40 хв","portions":4,"ingredients":["150 г борошна"],"steps":["Крок 1..."],"notes":"Примітка","englishTerms":["dish name"]}\n' +
+            'Кількість продукту пиши на початку рядка інгредієнта. Усе переклади українською мовою.';
+
+          var prompt =
+            'Ти кулінарний помічник української сімейної книги рецептів. Нижче подано довільний текст рецепта (скопійований із сайту, месенджера, нотаток чи транскрипції). ' +
+            'Акуратно структуруй його, прибери зайве сміття/емодзі/рекламу, переклади українською мовою та оформи під стандарт книги рецептів.\n' +
+            schemaPrompt + '\n\nТЕКСТ РЕЦЕПТА:\n' + rawText.slice(0, 16000);
+
+          var reply = await callGemini(
+            state.apiKey,
+            {
+              contents: [{ role: 'user', parts: [{ text: prompt }] }],
+              generationConfig: {
+                temperature: 0.15,
+                responseMimeType: 'application/json',
+                thinkingConfig: { thinkingBudget: 0 }
+              }
+            },
+            function (mName) {
+              st.innerHTML = '<span class="spinner" style="margin-right:7px;"></span>Оформлення через ' + esc(mName) + '...';
+            },
+            25000
+          );
+
+          var rawReplyTxt =
+            reply.data &&
+            reply.data.candidates &&
+            reply.data.candidates[0] &&
+            reply.data.candidates[0].content &&
+            reply.data.candidates[0].content.parts &&
+            reply.data.candidates[0].content.parts[0] &&
+            reply.data.candidates[0].content.parts[0].text;
+
+          var parsed = parseRecipeJsonSafe(rawReplyTxt);
+
+          var hasTitle = Boolean(parsed && parsed.title && String(parsed.title).trim());
+          var hasIngs = Boolean(parsed && Array.isArray(parsed.ingredients) && parsed.ingredients.length > 0);
+          var hasSteps = Boolean(parsed && Array.isArray(parsed.steps) && parsed.steps.length > 0);
+
+          if (!hasTitle && !hasIngs && !hasSteps) {
+            throw new Error('ШІ не зміг виділити рецепт із цього тексту');
+          }
+
+          applyParsedRecipeToForm(parsed, st, '✅ Рецепт оформлено (' + reply.model + ')! Підбираю фото страви...');
+          toast('Текст рецепта оформлено!', 'ok');
+
+          await findRealDishPhoto(true);
+          st.className = 'msg msg-ok';
+          st.textContent = '✅ Готово! Перевірте заповнені поля та натисніть «✅ Зберегти в книгу».';
+        } catch (err) {
+          st.className = 'msg msg-err';
+          st.textContent = '⚠️ Не вдалося обробити текст: ' + err.message;
         } finally {
           btn.disabled = false;
         }
@@ -2101,6 +2314,10 @@
         if (urlInp) urlInp.value = '';
         var urlSt = document.getElementById('urlImportStatus');
         if (urlSt) urlSt.classList.add('hidden');
+        var rawTxtInp = document.getElementById('inpRecipeRawText');
+        if (rawTxtInp) rawTxtInp.value = '';
+        var txtSt = document.getElementById('textImportStatus');
+        if (txtSt) txtSt.classList.add('hidden');
 
         var scanSec = document.getElementById('scannerSection');
 
@@ -2310,6 +2527,143 @@
         state.viewId = null;
       }
 
+      function buildShareRecipeText() {
+        var r = state.recipes.find(function (item) { return item.id === state.viewId; });
+        if (!r) return '';
+        var ratio = state.curServings / state.baseServings;
+        var lines = [];
+        lines.push('📖 ' + (r.title || 'Рецепт'));
+        lines.push('📂 Розділ: ' + (r.category || '') + ' | ⏱️ ' + (r.time || r.prepTime || 'За смаком') + ' | 🍽️ Порцій: ' + state.curServings);
+        lines.push('');
+        lines.push('🥕 Інгредієнти:');
+        (r.ingredients || []).forEach(function (ing) {
+          lines.push('• ' + scaleLine(ing, ratio));
+        });
+        if (r.steps && r.steps.length > 0) {
+          lines.push('');
+          lines.push('👩‍🍳 Приготування:');
+          r.steps.forEach(function (st, idx) {
+            lines.push((idx + 1) + '. ' + st);
+          });
+        }
+        if (r.notes) {
+          lines.push('');
+          lines.push('💌 Примітка: ' + r.notes);
+        }
+        lines.push('');
+        lines.push("— Книга рецептів сім'ї Кучер");
+        return lines.join('\n');
+      }
+
+      function openShareModal() {
+        var r = state.recipes.find(function (item) { return item.id === state.viewId; });
+        if (!r) return;
+        document.getElementById('shareRecipeTitle').textContent = r.title || '';
+        document.getElementById('sharePreviewText').value = buildShareRecipeText();
+        document.getElementById('shareModal').classList.add('open');
+      }
+
+      function closeShareModal() {
+        document.getElementById('shareModal').classList.remove('open');
+      }
+
+      function forceCopyToClipboard(text) {
+        var ok = false;
+        /* 1. Класичний надійний метод через тимчасове редаговане textarea (працює в Android WebView) */
+        try {
+          var tmp = document.createElement('textarea');
+          tmp.value = text;
+          tmp.setAttribute('contenteditable', 'true');
+          tmp.style.position = 'fixed';
+          tmp.style.top = '0';
+          tmp.style.left = '0';
+          tmp.style.width = '2em';
+          tmp.style.height = '2em';
+          tmp.style.padding = '0';
+          tmp.style.border = 'none';
+          tmp.style.outline = 'none';
+          tmp.style.boxShadow = 'none';
+          tmp.style.background = 'transparent';
+          tmp.style.opacity = '0.01';
+          document.body.appendChild(tmp);
+          tmp.focus();
+          tmp.select();
+          tmp.setSelectionRange(0, text.length);
+          ok = document.execCommand('copy');
+          document.body.removeChild(tmp);
+        } catch (e) {}
+
+        /* 2. Сучасний Clipboard API як підстраховка */
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(text).catch(function () {});
+        }
+        return ok;
+      }
+
+      function copyTextToClipboard(text) {
+        var copied = forceCopyToClipboard(text);
+        if (copied) {
+          toast('✅ Повний рецепт скопійовано в буфер обміну!', 'ok');
+        } else if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(text).then(function () {
+            toast('✅ Повний рецепт скопійовано в буфер обміну!', 'ok');
+          }).catch(function () {
+            toast('Виділіть текст у вікні нижче та натисніть Копіювати', 'err');
+          });
+        } else {
+          toast('Виділіть текст у вікні нижче та натисніть Копіювати', 'err');
+        }
+      }
+
+      function shareToMessenger(app) {
+        var text = buildShareRecipeText();
+        if (!text) return;
+        var enc = encodeURIComponent(text);
+
+        if (app === 'copy') {
+          copyTextToClipboard(text);
+          return;
+        }
+
+        if (app === 'native') {
+          forceCopyToClipboard(text);
+          if (navigator.share) {
+            var r = state.recipes.find(function (item) { return item.id === state.viewId; });
+            navigator.share({
+              title: (r && r.title) || 'Рецепт',
+              text: text
+            }).catch(function () {});
+          } else {
+            copyTextToClipboard(text);
+          }
+          return;
+        }
+
+        /* Гарантовано копіюємо повний текст у системний буфер ДО переходу в месенджер */
+        forceCopyToClipboard(text);
+
+        var url = '';
+        if (app === 'telegram') {
+          if (enc.length <= 3500) {
+            url = 'https://t.me/share/url?url=' + encodeURIComponent(' ') + '&text=' + enc;
+          } else {
+            toast('📋 Повний текст скопійовано в буфер! Вставте його у Telegram', 'ok');
+            url = 'https://t.me/';
+          }
+        } else if (app === 'whatsapp') {
+          if (enc.length <= 3500) {
+            url = 'https://api.whatsapp.com/send?text=' + enc;
+          } else {
+            toast('📋 Повний текст скопійовано в буфер! Вставте його у WhatsApp', 'ok');
+            url = 'https://api.whatsapp.com/send';
+          }
+        }
+
+        if (url) {
+          window.open(url, '_blank');
+        }
+      }
+
       /* Експорт / Імпорт JSON */
       function writeTextFileToDir(dirUrl, fileName, jsonText) {
         return new Promise(function (resolve, reject) {
@@ -2426,37 +2780,51 @@
       function normalizeRecipeTitleKey(title) {
         return String(title || '')
           .toLowerCase()
-          .replace(/['’`]/g, '')
+          .replace(/['’`´ʻʼ]/g, '')
+          .replace(/[^a-zа-яіїєґ0-9\s]+/gi, ' ')
           .replace(/\s+/g, ' ')
           .trim();
       }
 
+      var isImportingJson = false;
+
       function importJson(file) {
-        var reader = new FileReader();
-        reader.onload = function (e) {
+        if (!file) return;
+        if (isImportingJson) return;
+        isImportingJson = true;
+
+        var releaseLock = function () {
+          setTimeout(function () { isImportingJson = false; }, 400);
+        };
+
+        var applyImportList = function (rawText) {
           try {
-            var parsed = JSON.parse(e.target.result);
+            var parsed = JSON.parse(rawText);
             var list = Array.isArray(parsed) ? parsed : (parsed && parsed.recipes);
             if (!Array.isArray(list) || list.length === 0) {
               toast('Файл не містить рецептів', 'err');
+              releaseLock();
               return;
             }
 
             var existingIds = {};
             var existingTitles = {};
             state.recipes.forEach(function (r) {
-              if (r && r.id) existingIds[r.id] = true;
-              var tk = normalizeRecipeTitleKey(r && r.title);
+              if (!r) return;
+              if (r.id) existingIds[String(r.id)] = true;
+              var tk = normalizeRecipeTitleKey(r.title);
               if (tk) existingTitles[tk] = true;
             });
 
             var uniqueCandidates = [];
+            var batchIds = {};
             var batchTitles = {};
             var skippedDupes = 0;
 
             list.forEach(function (item) {
               if (!item || !item.title || !Array.isArray(item.ingredients)) return;
-              var hasSameId = Boolean(item.id && existingIds[item.id]);
+              var itemId = item.id ? String(item.id) : '';
+              var hasSameId = Boolean(itemId && (existingIds[itemId] || batchIds[itemId]));
               var tk = normalizeRecipeTitleKey(item.title);
               var hasSameTitle = Boolean(tk && (existingTitles[tk] || batchTitles[tk]));
 
@@ -2464,12 +2832,14 @@
                 skippedDupes++;
                 return;
               }
+              if (itemId) batchIds[itemId] = true;
               if (tk) batchTitles[tk] = true;
               uniqueCandidates.push(item);
             });
 
             if (uniqueCandidates.length === 0) {
               toast('Усі рецепти з файлу вже є в книзі (' + skippedDupes + ' дублікатів пропущено)', 'ok');
+              releaseLock();
               return;
             }
 
@@ -2482,14 +2852,28 @@
               'Імпорт рецептів',
               confirmText,
               function () {
+                var liveIds = {};
+                var liveTitles = {};
+                state.recipes.forEach(function (r) {
+                  if (!r) return;
+                  if (r.id) liveIds[String(r.id)] = true;
+                  var ltk = normalizeRecipeTitleKey(r.title);
+                  if (ltk) liveTitles[ltk] = true;
+                });
+
                 var added = 0;
                 uniqueCandidates.forEach(function (item) {
-                  var nid = item.id && !existingIds[item.id]
-                    ? item.id
-                    : 'kucher-' + Date.now() + '-' + Math.floor(Math.random() * 10000) + '-' + added;
-                  existingIds[nid] = true;
+                  var itemId = item.id ? String(item.id) : '';
                   var tk = normalizeRecipeTitleKey(item.title);
-                  if (tk) existingTitles[tk] = true;
+                  if ((itemId && liveIds[itemId]) || (tk && liveTitles[tk])) {
+                    return;
+                  }
+
+                  var nid = (itemId && !liveIds[itemId])
+                    ? itemId
+                    : 'kucher-' + Date.now() + '-' + Math.floor(Math.random() * 10000) + '-' + added;
+                  liveIds[nid] = true;
+                  if (tk) liveTitles[tk] = true;
 
                   state.recipes.unshift({
                     id: nid,
@@ -2512,13 +2896,34 @@
                   'Додано рецептів: ' + added + (skippedDupes > 0 ? ', пропущено дублікатів: ' + skippedDupes : ''),
                   'ok'
                 );
+                releaseLock();
               }
             );
           } catch (err) {
             toast('Помилка читання JSON-файлу', 'err');
+            releaseLock();
           }
         };
-        reader.readAsText(file);
+
+        if (typeof file.text === 'function') {
+          file.text().then(applyImportList).catch(function () {
+            var reader = new FileReader();
+            reader.onload = function (e) { applyImportList(e.target.result); };
+            reader.onerror = function () {
+              toast('Помилка читання JSON-файлу', 'err');
+              releaseLock();
+            };
+            reader.readAsText(file);
+          });
+        } else {
+          var reader = new FileReader();
+          reader.onload = function (e) { applyImportList(e.target.result); };
+          reader.onerror = function () {
+            toast('Помилка читання JSON-файлу', 'err');
+            releaseLock();
+          };
+          reader.readAsText(file);
+        }
       }
 
       /* Єдиний глобальний обробник натискань за data-action */
@@ -2528,6 +2933,7 @@
           if (e.target === document.getElementById('settingsModal')) closeSettings();
           if (e.target === document.getElementById('editorModal')) closeEditor();
           if (e.target === document.getElementById('viewModal')) closeView();
+          if (e.target === document.getElementById('shareModal')) closeShareModal();
           if (e.target === document.getElementById('confirmModal')) hideConfirm();
           return;
         }
@@ -2552,6 +2958,7 @@
         else if (act === 'take-dish-photo') capturePhotoForTarget('dish');
         else if (act === 'run-ocr') runOcrScan();
         else if (act === 'parse-recipe-url') parseRecipeFromUrl();
+        else if (act === 'parse-recipe-text') parseRecipeFromText();
         else if (act === 'find-real-photo') findRealDishPhoto(false);
         else if (act === 'pick-dish-photo') document.getElementById('dishFileInput').click();
         else if (act === 'clear-dish-photo') {
@@ -2599,6 +3006,12 @@
           openView(target.getAttribute('data-id'));
         }
         else if (act === 'close-view') closeView();
+        else if (act === 'open-share') openShareModal();
+        else if (act === 'close-share') closeShareModal();
+        else if (act === 'share-telegram') shareToMessenger('telegram');
+        else if (act === 'share-whatsapp') shareToMessenger('whatsapp');
+        else if (act === 'share-copy') shareToMessenger('copy');
+        else if (act === 'share-native') shareToMessenger('native');
         else if (act === 'toggle-kitchen') {
           state.kitchen = !state.kitchen;
           var vm = document.getElementById('viewModal');
@@ -2660,7 +3073,7 @@
           hideConfirm();
           if (typeof fn === 'function') fn();
         }
-        else if (act === 'confirm-no') hideConfirm();
+        else if (act === 'confirm-no') { hideConfirm(); setTimeout(function () { isImportingJson = false; }, 200); }
       });
 
       /* Ініціалізація при завантаженні */
