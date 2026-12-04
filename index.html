@@ -321,6 +321,26 @@
     .toast.ok { background: var(--sage); }
     .toast.err { background: #991b1b; }
 
+    .ai-tabs {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+      background: var(--bg); padding: 4px; border-radius: 11px; border: 1.5px solid var(--border);
+    }
+    .ai-tab {
+      min-height: 36px; padding: 6px 8px; border-radius: 8px; border: none;
+      background: transparent; color: var(--muted); font-weight: 800; font-size: 13.5px;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px;
+    }
+    .ai-tab.active {
+      background: var(--accent); color: #fff; box-shadow: 0 2px 6px rgba(184, 74, 39, 0.25);
+    }
+    .switch-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 4px 0;
+    }
+    .switch-chk {
+      width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0;
+    }
+
     .footer {
       margin-top: auto; background: var(--warm); border-top: 1.5px solid var(--border);
       padding: 13px; text-align: center; font-size: 13px; color: var(--muted);
@@ -347,7 +367,7 @@
 
       <div class="top-actions">
         <button type="button" class="btn btn-primary" data-action="open-scan">
-          <span>📸</span><span>З фото</span>
+          <span>✨</span><span>Додати через ШІ</span>
         </button>
         <button type="button" class="btn btn-secondary" data-action="open-manual">
           <span>✍️</span><span>Вручну</span>
@@ -398,28 +418,40 @@
       <div class="modal-body">
         <div class="box-card">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <strong style="font-size: 15px;">✨ Підключення ШІ (Gemini)</strong>
+            <strong style="font-size: 15px;">1. ✨ ШІ-помічник (Gemini)</strong>
             <span id="settingsAiTag" class="count-pill">Не підключено</span>
           </div>
           <div id="settingsModelDesc" class="hint">
-            Вставте безкоштовний API-ключ із <strong>aistudio.google.com</strong> для розпізнавання фото зошитів.
+            Вставте безкоштовний API-ключ із <strong>aistudio.google.com</strong> для розпізнавання фото, посилань і тексту.
           </div>
           <div class="field">
             <label class="label" for="apiKeyInput">API-ключ Gemini:</label>
             <div style="display: flex; gap: 7px;">
-              <input type="password" id="apiKeyInput" class="ctrl" placeholder="AQ.Ab8... або AIzaSy..." autocomplete="off" />
+              <input type="password" id="apiKeyInput" class="ctrl" placeholder="AIzaSy..." autocomplete="off" />
+              <button type="button" class="btn btn-secondary btn-sm" data-action="paste-api-key" title="Вставити з буфера">📋</button>
               <button type="button" class="btn btn-secondary btn-sm" data-action="toggle-eye" title="Показати/сховати">👁️</button>
             </div>
           </div>
           <div id="keyCheckMsg" class="msg hidden"></div>
           <div style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
             <button type="button" class="btn btn-danger btn-sm" data-action="delete-key">🗑️ Видалити ключ</button>
-            <button type="button" id="saveKeyBtn" class="btn btn-primary btn-sm" data-action="save-check-key">✅ Зберегти та перевірити ключ</button>
+            <button type="button" id="saveKeyBtn" class="btn btn-primary btn-sm" data-action="save-check-key">✅ Зберегти та перевірити</button>
           </div>
         </div>
 
         <div class="box-card">
-          <strong style="font-size: 15px;">💾 Резервне копіювання бази</strong>
+          <strong style="font-size: 15px;">2. 🍳 Зручність на кухні</strong>
+          <label class="switch-row" for="wakeLockChk">
+            <div>
+              <div style="font-weight: 700; font-size: 14.5px;">Не вимикати екран під час готування</div>
+              <div class="hint">Екран залишається активним у «Режимі готування»</div>
+            </div>
+            <input type="checkbox" id="wakeLockChk" class="switch-chk" checked />
+          </label>
+        </div>
+
+        <div class="box-card">
+          <strong style="font-size: 15px;">3. 💾 Резервна копія бази</strong>
           <div id="backupStat" class="hint">Збережено рецептів: 0</div>
           <button type="button" class="btn btn-secondary" data-action="export-json">💾 Зберегти базу у файл (.json)</button>
           <button type="button" class="btn btn-secondary" data-action="import-json">📂 Завантажити з файлу (.json)</button>
@@ -443,55 +475,67 @@
       <div class="modal-body">
         <div id="scannerSection" class="scan-box">
           <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
-            <strong style="font-size: 15px;">✨ ШІ-сканер рецепта з фото</strong>
+            <strong style="font-size: 15px;">✨ ШІ-імпорт рецепта</strong>
             <button type="button" id="editorKeyChip" class="btn btn-secondary btn-sm" data-action="open-settings">🔑 Ключ ШІ</button>
           </div>
 
-          <div class="drop-area">
-            <input type="file" id="scanFileInput" accept="image/*" class="hidden" />
-
-            <input type="file" id="scanCameraInput" accept="image/*" capture="environment" class="hidden" />
-            <div id="scanPlaceholder">
-              <div style="font-size: 34px; margin-bottom: 4px;">📷</div>
-              <div style="font-weight: 700; font-size: 14.5px; margin-bottom: 8px;">
-                Сфотографуйте рецепт із зошита або виберіть скріншот
-              </div>
-              <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
-                <button type="button" class="btn btn-primary" data-action="take-scan-photo">📸 Зробити фото</button>
-                <button type="button" class="btn btn-secondary" data-action="pick-scan">🖼️ З галереї</button>
-              </div>
-            </div>
-
-            <div id="scanPreviewArea" class="hidden" style="width: 100%; display: flex; flex-direction: column; align-items: center; gap: 9px;">
-              <img id="scanPreviewImg" src="" alt="Фото рецепта" class="scan-img" />
-              <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
-                <button type="button" id="startOcrBtn" class="btn btn-primary" data-action="run-ocr">✨ Розпізнати текст через ШІ</button>
-                <button type="button" class="btn btn-secondary" data-action="pick-scan">🔄 Інше фото</button>
-              </div>
-            </div>
+          <div class="ai-tabs" role="tablist">
+            <button type="button" class="ai-tab active" data-action="switch-ai-tab" data-tab="photo">📸 З фото</button>
+            <button type="button" class="ai-tab" data-action="switch-ai-tab" data-tab="url">🔗 З посилання</button>
+            <button type="button" class="ai-tab" data-action="switch-ai-tab" data-tab="text">📋 З тексту</button>
           </div>
 
-          <div id="ocrProgress" class="msg msg-info hidden">
-            <span class="spinner" style="margin-right: 8px;"></span>
-            <span id="ocrProgressTxt">Читаю рецепт...</span>
-          </div>
-          <div id="ocrResultMsg" class="msg hidden"></div>
+          <!-- Вкладка 1: З фото -->
+          <div id="aiTabPhoto" style="display: flex; flex-direction: column; gap: 8px;">
+            <div class="drop-area">
+              <input type="file" id="scanFileInput" accept="image/*" class="hidden" />
+              <input type="file" id="scanCameraInput" accept="image/*" capture="environment" class="hidden" />
+              <div id="scanPlaceholder">
+                <div style="font-size: 32px; margin-bottom: 4px;">📷</div>
+                <div style="font-weight: 700; font-size: 14px; margin-bottom: 8px;">
+                  Сфотографуйте сторінку зошита чи книги або виберіть скріншот
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
+                  <button type="button" class="btn btn-primary" data-action="take-scan-photo">📸 Зробити фото</button>
+                  <button type="button" class="btn btn-secondary" data-action="pick-scan">🖼️ З галереї</button>
+                </div>
+              </div>
 
-          <div style="border-top: 1px dashed var(--border); padding-top: 9px; margin-top: 2px; display: flex; flex-direction: column; gap: 7px;">
-            <label class="label" for="inpRecipeUrl" style="font-size: 13.5px;">🔗 Або вставте посилання на рецепт з сайту або YouTube</label>
-            <div style="display: flex; gap: 7px; flex-wrap: wrap;">
-              <input type="url" id="inpRecipeUrl" class="ctrl" style="flex: 1; min-width: 190px; padding: 8px 11px; font-size: 14.5px;" placeholder="https://... або https://youtu.be/..." />
-              <button type="button" id="parseUrlBtn" class="btn btn-secondary btn-sm" style="min-height: 40px;" data-action="parse-recipe-url">✨ Завантажити з посилання</button>
+              <div id="scanPreviewArea" class="hidden" style="width: 100%; display: flex; flex-direction: column; align-items: center; gap: 9px;">
+                <img id="scanPreviewImg" src="" alt="Фото рецепта" class="scan-img" />
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;">
+                  <button type="button" id="startOcrBtn" class="btn btn-primary" data-action="run-ocr">✨ Розпізнати текст через ШІ</button>
+                  <button type="button" class="btn btn-secondary" data-action="pick-scan">🔄 Інше фото</button>
+                </div>
+              </div>
             </div>
+
+            <div id="ocrProgress" class="msg msg-info hidden">
+              <span class="spinner" style="margin-right: 8px;"></span>
+              <span id="ocrProgressTxt">Читаю рецепт...</span>
+            </div>
+            <div id="ocrResultMsg" class="msg hidden"></div>
+          </div>
+
+          <!-- Вкладка 2: З посилання -->
+          <div id="aiTabUrl" class="hidden" style="display: flex; flex-direction: column; gap: 8px;">
+            <label class="label" for="inpRecipeUrl" style="font-size: 13.5px;">🔗 Посилання на рецепт з кулінарного сайту або YouTube:</label>
+            <div style="display: flex; gap: 7px;">
+              <input type="url" id="inpRecipeUrl" class="ctrl" style="flex: 1; padding: 8px 11px; font-size: 14.5px;" placeholder="https://... або https://youtu.be/..." />
+              <button type="button" class="btn btn-secondary btn-sm" data-action="paste-url" title="Вставити посилання">📋 Вставити</button>
+            </div>
+            <button type="button" id="parseUrlBtn" class="btn btn-primary" data-action="parse-recipe-url">✨ Завантажити рецепт із посилання</button>
             <div id="urlImportStatus" class="msg hidden"></div>
           </div>
 
-          <div style="border-top: 1px dashed var(--border); padding-top: 9px; margin-top: 2px; display: flex; flex-direction: column; gap: 7px;">
-            <label class="label" for="inpRecipeRawText" style="font-size: 13.5px;">📋 Або вставте скопійований текст рецепта (із сайту, чату, нотаток)</label>
-            <textarea id="inpRecipeRawText" rows="4" class="ctrl" style="padding: 8px 11px; font-size: 14.5px;" placeholder="Вставте сюди будь-який текст із рецептом, а ШІ сам перекладе українською, розкладе інгредієнти й кроки та підбере фото..."></textarea>
-            <div style="display: flex; justify-content: flex-end;">
-              <button type="button" id="parseTextBtn" class="btn btn-secondary btn-sm" style="min-height: 40px;" data-action="parse-recipe-text">✨ Оформити текст через ШІ</button>
+          <!-- Вкладка 3: З тексту -->
+          <div id="aiTabText" class="hidden" style="display: flex; flex-direction: column; gap: 8px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+              <label class="label" for="inpRecipeRawText" style="font-size: 13.5px;">📋 Скопійований текст рецепта:</label>
+              <button type="button" class="btn btn-secondary btn-sm" data-action="paste-raw-text">📋 Вставити з буфера</button>
             </div>
+            <textarea id="inpRecipeRawText" rows="4" class="ctrl" style="padding: 8px 11px; font-size: 14.5px;" placeholder="Вставте сюди будь-який текст із рецептом (із сайту, чату, нотаток), а ШІ сам перекладе українською та розкладе по поличках..."></textarea>
+            <button type="button" id="parseTextBtn" class="btn btn-primary" data-action="parse-recipe-text">✨ Оформити текст через ШІ</button>
             <div id="textImportStatus" class="msg hidden"></div>
           </div>
         </div>
@@ -652,11 +696,7 @@
       </div>
       <div class="modal-body">
         <div id="shareRecipeTitle" style="font-weight: 800; font-size: 16px; color: var(--accent);"></div>
-        <div class="hint">Текст сформовано з урахуванням обраної кількості порцій.</div>
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 9px;">
-          <button type="button" class="btn" style="background: #229ed9; color: #fff;" data-action="share-telegram">✈️ Telegram</button>
-          <button type="button" class="btn" style="background: #25d366; color: #fff;" data-action="share-whatsapp">💬 WhatsApp</button>
-        </div>
+        <div class="hint">Повний текст рецепта з урахуванням обраної кількості порцій.</div>
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 9px;">
           <button type="button" class="btn btn-secondary" data-action="share-copy">📋 Скопіювати</button>
           <button type="button" id="nativeShareBtn" class="btn btn-primary" data-action="share-native">📲 Інші додатки</button>
@@ -677,6 +717,8 @@
       var LS_KEY = 'kucher_gemini_api_key';
       var LS_MODEL = 'kucher_gemini_model';
       var LS_PHOTO_CACHE = 'kucher_photo_cache_v1';
+      var LS_WAKELOCK = 'kucher_wakelock_v1';
+      var wakeLockSentinel = null;
 
       var CATEGORIES = [
         { id: 'Усі', label: 'Усі', icon: '📚' },
@@ -901,9 +943,27 @@
         state.confirmCb = null;
       }
 
+      function updateBackupStatText() {
+        var raw = JSON.stringify(state.recipes);
+        var kb = Math.round((raw.length * 2) / 1024);
+        var mbStr = kb >= 1024 ? ((kb / 1024).toFixed(1) + ' МБ') : (kb + ' КБ');
+        var el = document.getElementById('backupStat');
+        if (el) {
+          el.textContent = 'Збережено рецептів: ' + state.recipes.length + ' (обсяг бази: ~' + mbStr + ')';
+        }
+      }
+
       function persistRecipes() {
-        setStore(LS_RECIPES, JSON.stringify(state.recipes));
-        document.getElementById('backupStat').textContent = 'Збережено рецептів: ' + state.recipes.length;
+        var serialized = JSON.stringify(state.recipes);
+        memStore[LS_RECIPES] = serialized;
+        if (canUseLS) {
+          try {
+            localStorage.setItem(LS_RECIPES, serialized);
+          } catch (e) {
+            toast('⚠️ Памʼять телефону заповнена! Зробіть резервну копію (.json) у налаштуваннях ⚙️', 'err');
+          }
+        }
+        updateBackupStatText();
       }
 
       function persistPhotoCache() {
@@ -1116,8 +1176,7 @@
       /* Каскад швидких моделей Gemini */
       async function getFastModels(apiKey) {
         var priority = [
-          'gemini-3.8-flash-lite',
-          'gemini-3.8-flash',
+          'gemini-2.5-flash-lite',
           'gemini-2.5-flash',
           'gemini-2.0-flash-lite',
           'gemini-2.0-flash'
@@ -1528,7 +1587,7 @@
           img.src = '';
           img.classList.add('hidden');
           clr.classList.add('hidden');
-          txt.textContent = '📸 Знайти реальне фото страви';
+          txt.textContent = '🔍 Знайти реальне фото страви';
         }
       }
 
@@ -1726,7 +1785,7 @@
           if (m && videoModels.indexOf(m) === -1) videoModels.push(m);
         }
         /* Для відео-посилань пріоритет моделям із стабільною підтримкою YouTube fileData */
-        ['gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-3.8-flash-lite', 'gemini-2.0-flash'].forEach(function (m) {
+        ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'].forEach(function (m) {
           if (allModels.indexOf(m) !== -1) addUnique(m);
         });
         allModels.forEach(function (m) {
@@ -2237,12 +2296,59 @@
       }
 
       /* Модальні вікна */
+      function switchAiTab(tabName) {
+        var tabs = document.querySelectorAll('.ai-tab');
+        for (var i = 0; i < tabs.length; i++) {
+          tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === tabName);
+        }
+        document.getElementById('aiTabPhoto').classList.toggle('hidden', tabName !== 'photo');
+        document.getElementById('aiTabUrl').classList.toggle('hidden', tabName !== 'url');
+        document.getElementById('aiTabText').classList.toggle('hidden', tabName !== 'text');
+      }
+
+      async function pasteIntoInput(inputEl, successMsg) {
+        if (!inputEl) return;
+        try {
+          if (navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+            var clipText = await navigator.clipboard.readText();
+            if (clipText && clipText.trim()) {
+              inputEl.value = clipText.trim();
+              toast(successMsg || 'Вставлено з буфера обміну', 'ok');
+              return;
+            }
+          }
+        } catch (e) {}
+        inputEl.focus();
+        toast('Натисніть у поле та виберіть «Вставити»', 'err');
+      }
+
+      async function setScreenWakeLock(enable) {
+        var allow = getStore(LS_WAKELOCK) !== '0';
+        if (!enable || !allow) {
+          if (wakeLockSentinel) {
+            try { await wakeLockSentinel.release(); } catch (e) {}
+            wakeLockSentinel = null;
+          }
+          return;
+        }
+        try {
+          if ('wakeLock' in navigator && !wakeLockSentinel) {
+            wakeLockSentinel = await navigator.wakeLock.request('screen');
+            wakeLockSentinel.addEventListener('release', function () {
+              wakeLockSentinel = null;
+            });
+          }
+        } catch (e) {}
+      }
+
       function openSettings() {
         var inp = document.getElementById('apiKeyInput');
         inp.value = state.apiKey;
         inp.type = 'password';
         document.getElementById('keyCheckMsg').classList.add('hidden');
-        document.getElementById('backupStat').textContent = 'Збережено рецептів: ' + state.recipes.length;
+        var wlChk = document.getElementById('wakeLockChk');
+        if (wlChk) wlChk.checked = getStore(LS_WAKELOCK) !== '0';
+        updateBackupStatText();
         syncAiStatusUI();
         document.getElementById('settingsModal').classList.add('open');
       }
@@ -2346,8 +2452,9 @@
           setDishPhoto('');
 
           if (mode === 'scan') {
-            document.getElementById('editorHeading').textContent = '📸 Додати з фото';
-            document.getElementById('editorSub').textContent = 'Завантажте фото сторінки або скріншот';
+            document.getElementById('editorHeading').textContent = '✨ Додати через ШІ';
+            document.getElementById('editorSub').textContent = 'З фото зошита, за посиланням або з тексту';
+            switchAiTab('photo');
             scanSec.classList.remove('hidden');
           } else {
             document.getElementById('editorHeading').textContent = '✍️ Додати вручну';
@@ -2437,12 +2544,12 @@
       /* Перегляд рецепта */
       function scaleLine(line, ratio) {
         if (Math.abs(ratio - 1) < 0.001) return line;
-        return line.replace(/^(\s*)(\d+(?:[.,]\d+)?)/, function (m, sp, num) {
+        return line.replace(/(^|[\s—–\-:(])(\d+(?:[.,]\d+)?)(?=\s*(?:г|кг|мл|л|шт|ст\.?\s*л|ч\.?\s*л|скл|пуч|зуб|банк|пач|уп|дріб|крап|шмат|пласт|стебл|голов|лист|куск|порц|яйц|яєц|жовт|білк|картоп|цибул|моркв|буряк|помідор|огірк|яблук|банан|лимон)?(?:[\s.,;)/–—-]|$))/gi, function (m, prefix, num) {
           var v = parseFloat(num.replace(',', '.'));
-          if (isNaN(v)) return m;
+          if (isNaN(v) || v <= 0) return m;
           var s = v * ratio;
           var out = s >= 10 ? String(Math.round(s)) : String(Math.round(s * 10) / 10).replace('.', ',');
-          return sp + out;
+          return prefix + out;
         });
       }
 
@@ -2524,7 +2631,9 @@
         var modal = document.getElementById('viewModal');
         modal.classList.remove('open');
         modal.classList.remove('kitchen');
+        state.kitchen = false;
         state.viewId = null;
+        setScreenWakeLock(false);
       }
 
       function buildShareRecipeText() {
@@ -2615,74 +2724,76 @@
         }
       }
 
+      function openExternalUrlSafe(targetUrl) {
+        if (window.cordova && window.cordova.InAppBrowser && typeof window.cordova.InAppBrowser.open === 'function') {
+          window.cordova.InAppBrowser.open(targetUrl, '_system');
+          return;
+        }
+        try {
+          window.location.href = targetUrl;
+        } catch (e) {
+          window.open(targetUrl, '_blank');
+        }
+      }
+
+      function launchAndroidSendIntent(shareTitle, fullText) {
+        var intentUrl =
+          'intent:#Intent;action=android.intent.action.SEND;type=text/plain;' +
+          'S.android.intent.extra.SUBJECT=' + encodeURIComponent(shareTitle) + ';' +
+          'S.android.intent.extra.TEXT=' + encodeURIComponent(fullText) + ';end';
+
+        openExternalUrlSafe(intentUrl);
+        setTimeout(function () {
+          if (!document.hidden) {
+            toast('📋 Рецепт скопійовано в буфер обміну!', 'ok');
+          }
+        }, 900);
+      }
+
       function shareToMessenger(app) {
         var text = buildShareRecipeText();
         if (!text) return;
-        var enc = encodeURIComponent(text);
 
         if (app === 'copy') {
           copyTextToClipboard(text);
           return;
         }
 
-        if (app === 'native') {
-          forceCopyToClipboard(text);
-          var r = state.recipes.find(function (item) { return item.id === state.viewId; });
-          var shareTitle = (r && r.title) || 'Рецепт';
+        /* Копіюємо повний текст у буфер як надійну підстраховку */
+        forceCopyToClipboard(text);
 
-          /* 1. Якщо у збірці Cordova є плагін socialsharing */
-          if (window.plugins && window.plugins.socialsharing && typeof window.plugins.socialsharing.share === 'function') {
-            window.plugins.socialsharing.share(text, shareTitle);
-            return;
-          }
+        var r = state.recipes.find(function (item) { return item.id === state.viewId; });
+        var shareTitle = (r && r.title) || 'Рецепт';
+        var isAndroid = /android/i.test((navigator && navigator.userAgent) || '');
 
-          /* 2. Якщо це браузер із підтримкою Web Share API */
-          if (navigator.share) {
-            navigator.share({
-              title: shareTitle,
-              text: text
-            }).catch(function () {});
-            return;
-          }
-
-          /* 3. Для Android WebView (APK), де navigator.share відсутній — рідний Android ACTION_SEND Intent */
-          var isAndroid = /android/i.test((navigator && navigator.userAgent) || '');
-          if (isAndroid) {
-            var intentUrl =
-              'intent:#Intent;action=android.intent.action.SEND;type=text/plain;' +
-              'S.android.intent.extra.SUBJECT=' + encodeURIComponent(shareTitle) + ';' +
-              'S.android.intent.extra.TEXT=' + enc + ';end';
-            window.location.href = intentUrl;
-            return;
-          }
-
-          copyTextToClipboard(text);
+        /* 1. Нативний плагін Cordova SocialSharing (якщо підключений у збірці APK) */
+        if (window.plugins && window.plugins.socialsharing && typeof window.plugins.socialsharing.share === 'function') {
+          window.plugins.socialsharing.share(text, shareTitle);
           return;
         }
 
-        /* Гарантовано копіюємо повний текст у системний буфер ДО переходу в месенджер */
-        forceCopyToClipboard(text);
-
-        var url = '';
-        if (app === 'telegram') {
-          if (enc.length <= 3500) {
-            url = 'https://t.me/share/url?url=' + encodeURIComponent(' ') + '&text=' + enc;
-          } else {
-            toast('📋 Повний текст скопійовано в буфер! Вставте його у Telegram', 'ok');
-            url = 'https://t.me/';
-          }
-        } else if (app === 'whatsapp') {
-          if (enc.length <= 3500) {
-            url = 'https://api.whatsapp.com/send?text=' + enc;
-          } else {
-            toast('📋 Повний текст скопійовано в буфер! Вставте його у WhatsApp', 'ok');
-            url = 'https://api.whatsapp.com/send';
-          }
+        /* 2. Стандартне системне вікно вибору програм (Web Share API) з повним текстом */
+        if (navigator && typeof navigator.share === 'function') {
+          navigator.share({
+            title: shareTitle,
+            text: text
+          }).catch(function (err) {
+            /* Якщо користувач сам закрив вікно — нічого не робимо; якщо WebView заблокував — відкриваємо Android Intent */
+            if (err && err.name === 'AbortError') return;
+            if (isAndroid) {
+              launchAndroidSendIntent(shareTitle, text);
+            }
+          });
+          return;
         }
 
-        if (url) {
-          window.open(url, '_blank');
+        /* 3. Прямий системний Android ACTION_SEND з повним текстом без обрізання */
+        if (isAndroid) {
+          launchAndroidSendIntent(shareTitle, text);
+          return;
         }
+
+        toast('✅ Повний рецепт скопійовано в буфер обміну!', 'ok');
       }
 
       /* Експорт / Імпорт JSON */
@@ -2973,6 +3084,10 @@
         else if (act === 'import-json') document.getElementById('importFileInput').click();
         else if (act === 'open-scan') openEditor('scan');
         else if (act === 'open-manual') openEditor('manual');
+        else if (act === 'switch-ai-tab') switchAiTab(target.getAttribute('data-tab') || 'photo');
+        else if (act === 'paste-api-key') pasteIntoInput(document.getElementById('apiKeyInput'), 'Ключ вставлено');
+        else if (act === 'paste-url') pasteIntoInput(document.getElementById('inpRecipeUrl'), 'Посилання вставлено');
+        else if (act === 'paste-raw-text') pasteIntoInput(document.getElementById('inpRecipeRawText'), 'Текст рецепта вставлено');
         else if (act === 'close-editor') closeEditor();
         else if (act === 'take-scan-photo') capturePhotoForTarget('scan');
         else if (act === 'pick-scan') document.getElementById('scanFileInput').click();
@@ -3029,8 +3144,6 @@
         else if (act === 'close-view') closeView();
         else if (act === 'open-share') openShareModal();
         else if (act === 'close-share') closeShareModal();
-        else if (act === 'share-telegram') shareToMessenger('telegram');
-        else if (act === 'share-whatsapp') shareToMessenger('whatsapp');
         else if (act === 'share-copy') shareToMessenger('copy');
         else if (act === 'share-native') shareToMessenger('native');
         else if (act === 'toggle-kitchen') {
@@ -3038,6 +3151,10 @@
           var vm = document.getElementById('viewModal');
           vm.classList.toggle('kitchen', state.kitchen);
           document.getElementById('kitchenLabel').textContent = state.kitchen ? 'Звичайний вигляд' : 'Режим готування';
+          setScreenWakeLock(state.kitchen);
+          if (state.kitchen && getStore(LS_WAKELOCK) !== '0') {
+            toast('👨‍🍳 Режим готування: екран не вимикатиметься', 'ok');
+          }
         }
         else if (act === 'toggle-view-fav') {
           var vr = state.recipes.find(function (r) { return r.id === state.viewId; });
@@ -3143,6 +3260,21 @@
           compressFile(f, 800, 0.82)
             .then(function (dataUrl) { setDishPhoto(dataUrl); })
             .catch(function (err) { toast(err.message, 'err'); });
+        });
+
+        var wlChk = document.getElementById('wakeLockChk');
+        if (wlChk) {
+          wlChk.addEventListener('change', function () {
+            setStore(LS_WAKELOCK, wlChk.checked ? '1' : '0');
+            if (!wlChk.checked) setScreenWakeLock(false);
+            toast(wlChk.checked ? 'Екран не гаснутиме у режимі готування' : 'Автовимкнення екрана за налаштуваннями телефону');
+          });
+        }
+
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden && state.kitchen) {
+            setScreenWakeLock(true);
+          }
         });
 
         document.getElementById('importFileInput').addEventListener('change', function (e) {
