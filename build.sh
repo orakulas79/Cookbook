@@ -11,10 +11,13 @@ echo "=== 3. Створення Android-проєкту ==="
 cordova create myApp com.kucher.cookbook "Книга рецептів"
 cd myApp
 
-echo "=== 4. Налаштування іконки та дозволів камери/файлів ==="
+echo "=== 4. Налаштування іконки, дозволів та привітального екрана ==="
 if [ -f "../icon.png" ]; then
   cp ../icon.png icon.png
 fi
+
+# Прозора картинка для системного екрана запуску (замість логотипу Cordova)
+echo "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAH0lEQVR4nO3BAQEAAACCIP+vbkhAAQAAAAAAAAAALwYkMAAB5ewAXAAAAABJRU5ErkJggg==" | base64 -d > splash_blank.png
 
 python3 -c '
 with open("config.xml", "r", encoding="utf-8") as f:
@@ -26,6 +29,9 @@ additions = (
     "    <icon src=\"icon.png\" />\n"
     "    <platform name=\"android\">\n"
     "        <preference name=\"AndroidPersistentFileLocation\" value=\"Compatibility\" />\n"
+    "        <preference name=\"AndroidWindowSplashScreenBackground\" value=\"#8a3a1b\" />\n"
+    "        <preference name=\"AndroidWindowSplashScreenAnimatedIcon\" value=\"splash_blank.png\" />\n"
+    "        <preference name=\"AutoHideSplashScreen\" value=\"true\" />\n"
     "        <config-file target=\"AndroidManifest.xml\" parent=\"/*\">\n"
     "            <uses-permission android:name=\"android.permission.CAMERA\" />\n"
     "            <uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\" />\n"
